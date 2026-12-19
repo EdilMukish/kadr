@@ -45,19 +45,44 @@
       </div>
     </header>
 
-    <nav class="modes" aria-label="Что делаем">
-      <button type="button" class="mode is-active" data-mode="image" aria-pressed="true">
-        <span class="mode__num">01 · видео</span><span class="mode__name">Из фото</span>
-      </button>
-      <button type="button" class="mode" data-mode="idea" aria-pressed="false">
-        <span class="mode__num">02 · видео</span><span class="mode__name">Из идеи</span>
-      </button>
-      <button type="button" class="mode" data-mode="photo" aria-pressed="false">
-        <span class="mode__num">03 · фото</span><span class="mode__name">Новое фото</span>
-      </button>
-    </nav>
 
+    <div class="desk">
     <form id="genForm" class="composer" autocomplete="off">
+      <aside class="side">
+      <nav class="modes" aria-label="Что делаем">
+        <button type="button" class="mode is-active" data-mode="image" aria-pressed="true">
+          <span class="mode__num">01 · видео</span><span class="mode__name">Из фото</span>
+        </button>
+        <button type="button" class="mode" data-mode="idea" aria-pressed="false">
+          <span class="mode__num">02 · видео</span><span class="mode__name">Из идеи</span>
+        </button>
+        <button type="button" class="mode" data-mode="photo" aria-pressed="false">
+          <span class="mode__num">03 · фото</span><span class="mode__name">Новое фото</span>
+        </button>
+      </nav>
+      <div class="styles">
+        <div class="styles__head"><span class="field-label">Кино-стиль</span><span id="styleName" class="muted small">без стиля</span></div>
+        <div class="styles__row" id="styles"></div>
+      </div>
+
+      <div class="settings">
+        <div class="row" id="aspectRow" hidden>
+          <span class="row__label">Формат</span>
+          <div class="seg" data-name="aspect"></div>
+        </div>
+        <div class="row" id="durationRow">
+          <span class="row__label">Длина, сек</span>
+          <div class="seg seg--tight" data-name="duration"></div>
+        </div>
+        <div class="row">
+          <span class="row__label">Модель</span>
+          <div class="seg" data-name="model"></div>
+        </div>
+      </div>
+
+      </aside>
+
+      <section class="stage">
       <div id="photoBlock" class="photo">
         <input id="file" type="file" accept="image/*" hidden>
         <button type="button" id="pick" class="photo__pick">
@@ -115,31 +140,19 @@
         </div>
       </section>
 
-      <div class="styles">
-        <div class="styles__head"><span class="field-label">Кино-стиль</span><span id="styleName" class="muted small">без стиля</span></div>
-        <div class="styles__row" id="styles"></div>
-      </div>
-
-      <div class="settings">
-        <div class="row" id="aspectRow" hidden>
-          <span class="row__label">Формат</span>
-          <div class="seg" data-name="aspect"></div>
-        </div>
-        <div class="row" id="durationRow">
-          <span class="row__label">Длина, сек</span>
-          <div class="seg seg--tight" data-name="duration"></div>
-        </div>
-        <div class="row">
-          <span class="row__label">Модель</span>
-          <div class="seg" data-name="model"></div>
-        </div>
-      </div>
-
       <p id="formError" class="error" role="alert" hidden></p>
 
       <button id="go" class="btn btn--primary btn--go" type="submit">
         <span>Создать видео</span><em id="cost">≈ $0.50</em>
       </button>
+      <p class="hotkey muted small">⌘ + Enter — создать · фото можно перетащить или вставить</p>
+
+      <div class="latest" id="latest" hidden>
+        <div class="latest__head"><span class="field-label">Последняя работа</span><span id="latestMeta" class="muted small"></span></div>
+        <div class="latest__media" id="latestMedia"></div>
+        <p class="latest__prompt" id="latestPrompt"></p>
+      </div>
+      </section>
     </form>
 
     <section class="library">
@@ -150,7 +163,10 @@
       <div id="grid" class="grid"></div>
       <p id="empty" class="empty" hidden>Здесь появятся твои видео и фото.</p>
     </section>
+    </div>
   </main>
+
+  <div id="dropzone" class="dropzone" hidden><span>Отпусти, чтобы добавить фото</span></div>
 
   <!-- Просмотр -->
   <dialog id="viewer" class="viewer" aria-label="Просмотр работы">

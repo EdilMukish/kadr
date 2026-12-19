@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v13'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v14'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -61,6 +61,34 @@ const state = {
   open: null,
   timers: new Map(),
 };
+
+// ---------- Демо-режим (?demo): показывает интерфейс на примерах, ничего не тратит ----------
+if (new URLSearchParams(location.search).has('demo')) {
+  const now = Date.now();
+  const sample = (i, extra) => ({
+    id: `demo-${i}`, created_at: new Date(now - i * 3600e3).toISOString(), status: 'completed',
+    video_url: '/icons/icon-1024.png', model: 'bytedance-seed/seedream-5-5', aspect: '1:1', cost: 0.035, mode: 'photo', ...extra,
+  });
+  const items = [
+    sample(1, { prompt: 'Бегун на рассвете в горах Алматы · Золотой час' }),
+    sample(2, { prompt: 'Кроссовки на мокром асфальте, крупный план · Неон-нуар' }),
+    { ...sample(3, { prompt: 'Турник во дворе, камера облетает спортсмена · Облёт', mode: 'idea', model: 'alibaba/wan-3.0', duration: 5 }), status: 'in_progress', video_url: null },
+    sample(4, { prompt: 'Кофе на подоконнике, утренний свет · Плёнка 35 мм' }),
+  ];
+  localStorage.setItem('kadr_pw', 'demo');
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (url, opts) => {
+    if (typeof url !== 'string' || !url.startsWith('/api/')) return realFetch(url, opts);
+    const J = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json' } });
+    if (url.startsWith('/api/version')) return realFetch(url, opts);
+    if (url === '/api/me') return J({ role: 'admin', name: 'Демо' });
+    if (url === '/api/videos') return J({ videos: items });
+    if (url === '/api/balance') return J({ remaining: 4.62 });
+    if (url.startsWith('/api/status')) return J({ video: items[2] });
+    if (url === '/api/members') return J({ members: [{ id: 'm1', name: 'Арман', limit_usd: 3, spent_usd: 1.2, active: true }] });
+    return J({ error: 'Это демо: генерация отключена' }, 400);
+  };
+}
 
 // ---------- API ----------
 function pw() { return localStorage.getItem('kadr_pw') || ''; }
@@ -259,7 +287,13 @@ $('#replace').addEventListener('click', () => $('#file').click());
 $('#file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
-  if (!f) return;
+  if (f) usePhotoFile(f);
+});
+
+// Фото из выбора, перетаскивания или вставки (Cmd+V).
+async function usePhotoFile(f) {
+  if (!f || !/^image\//.test(f.type)) return;
+  if (state.mode === 'idea') setMode('image');
   try {
     state.image = await shrink(f);
     state.imageUrl = null;
@@ -270,7 +304,7 @@ $('#file').addEventListener('change', async (e) => {
   } catch {
     showError('Не получилось открыть это фото. Попробуй другое.');
   }
-});
+}
 
 // Уменьшаем до 1280 px по длинной стороне: быстрее загрузка, меньше лимиты.
 function shrink(file) {
@@ -413,7 +447,24 @@ async function loadBalance() {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Десктоп: крупно последняя готовая работа.
+function renderLatest() {
+  const v = state.videos.find((x) => x.status === 'completed' && x.video_url);
+  const box = $('#latest');
+  if (!box) return;
+  box.hidden = !v;
+  if (!v) return;
+  if (box.dataset.id === v.id) return;
+  box.dataset.id = v.id;
+  $('#latestMedia').innerHTML = v.mode === 'photo'
+    ? `<img src="${esc(v.video_url)}" alt="">`
+    : `<video src="${esc(v.video_url)}" muted loop playsinline autoplay></video>`;
+  $('#latestPrompt').textContent = v.prompt || '';
+  $('#latestMeta').textContent = `${MODEL_NAME[v.model] || v.model}${v.cost != null ? ` · $${Number(v.cost).toFixed(2)}` : ''}`;
+}
+
 function renderGrid() {
+  renderLatest();
   const g = $('#grid');
   $('#empty').hidden = state.videos.length > 0;
   $('#count').textContent = state.videos.length ? String(state.videos.length) : '';
@@ -829,6 +880,49 @@ $('#shots').addEventListener('click', (e) => {
   b.textContent = 'Взято';
   toast(`Сцена ${Number(b.dataset.i) + 1} в поле. Жми «Создать видео».`);
   $('#prompt').scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+// ---------- Десктоп: клавиши, перетаскивание, вставка ----------
+$('#latestMedia').addEventListener('click', () => {
+  const v = state.videos.find((x) => x.id === $('#latest').dataset.id);
+  if (v) openViewer(v);
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !$('#app').hidden && !document.querySelector('dialog[open]')) {
+    e.preventDefault();
+    $('#genForm').requestSubmit();
+  }
+});
+
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e) || $('#app').hidden) return;
+  e.preventDefault();
+  dragDepth++;
+  $('#dropzone').hidden = false;
+});
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $('#dropzone').hidden = true;
+});
+window.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $('#dropzone').hidden = true;
+  const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type));
+  if (f) usePhotoFile(f);
+  else toast('Перетащи картинку: JPG, PNG или WebP');
+});
+document.addEventListener('paste', (e) => {
+  if ($('#app').hidden) return;
+  const item = [...(e.clipboardData?.items || [])].find((x) => /^image\//.test(x.type));
+  if (!item) return;
+  e.preventDefault();
+  usePhotoFile(item.getAsFile());
 });
 
 // ---------- Старт ----------

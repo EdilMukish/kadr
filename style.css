@@ -347,3 +347,91 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .ask p { margin: 0 0 8px; }
 .ask__btns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
 .ask.is-danger #askOk { background: var(--danger); color: var(--ink); }
+
+/* ================= Порядок блоков на телефоне ================= */
+.side, .stage { display: contents; }
+.composer > .side > .modes, .composer .modes { order: 1; margin-bottom: 4px; }
+#photoBlock { order: 2; }
+#promptLabel { order: 3; }
+#prompt { order: 4; }
+#ideas { order: 5; }
+#coach { order: 6; }
+.styles { order: 7; }
+.settings { order: 8; }
+#formError { order: 9; }
+#go { order: 10; }
+.hotkey, .latest { display: none; }
+
+/* ================= Перетаскивание фото ================= */
+.dropzone {
+  position: fixed; inset: 12px; z-index: 40; display: grid; place-items: center;
+  border: 2px dashed var(--lime); background: rgba(12,14,13,.86);
+  font: 700 22px/1.2 var(--display); color: var(--lime); pointer-events: none;
+}
+
+/* ================= Десктоп ================= */
+@media (min-width: 1100px) {
+  body { font-size: 15px; }
+  .app { max-width: 1520px; padding: 18px 32px 40px; }
+  .top { padding: 4px 0 22px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+  .mark { font-size: 22px; }
+
+  .desk { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 32px; align-items: start; }
+  .composer { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
+
+  .side {
+    display: flex; flex-direction: column; gap: 20px;
+    position: sticky; top: 18px; max-height: calc(100vh - 36px); overflow-y: auto; scrollbar-width: thin;
+    padding-right: 4px;
+  }
+  .stage { display: grid; gap: 12px; align-content: start; min-width: 0; }
+
+  .modes { grid-template-columns: 1fr; gap: 4px; margin: 0; }
+  .mode { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 14px 13px; border-bottom: 0; border-left: 3px solid transparent; clip-path: none; }
+  .mode.is-active { border-left-color: var(--lime); }
+  .mode__num { margin: 0; order: 2; }
+  .mode__name { font-size: 16px; }
+
+  .styles__row { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 0; overflow: visible; gap: 6px; }
+  .style, .style--none { width: auto; height: 62px; }
+  .style--none { grid-column: 1 / -1; height: 44px; align-items: center; }
+
+  .settings { margin: 0; }
+  .row { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; }
+  .seg { flex-wrap: wrap; padding: 0; }
+  .seg button { flex: 1 0 auto; }
+
+  .photo__pick { aspect-ratio: 21 / 9; }
+  .photo.is-compact .photo__pick { min-height: 88px; }
+  .photo__preview img { max-height: 44vh; }
+  .input--area { min-height: 120px; font-size: 16px; }
+  .ideas { flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
+  .btn--go { min-height: 64px; font-size: 17px; }
+  .hotkey { display: block; margin: -4px 0 0; text-align: right; }
+
+  .latest { display: grid; gap: 10px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .latest[hidden] { display: none; }
+  .latest__head { display: flex; justify-content: space-between; align-items: baseline; }
+  .latest__media { background: #000; display: grid; place-items: center; cursor: zoom-in;
+    clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%); }
+  .latest__media video, .latest__media img { display: block; max-width: 100%; max-height: 62vh; }
+  .latest__prompt { margin: 0; color: var(--muted); font-size: 14px; }
+
+  .library { margin: 0; position: sticky; top: 18px; max-height: calc(100vh - 36px); overflow-y: auto; scrollbar-width: thin; padding-right: 4px; }
+  .grid { grid-template-columns: 1fr 1fr; }
+  .card { transition: transform .15s; }
+  .card:hover { transform: translateY(-2px); }
+
+  /* Просмотр — окно с подложкой */
+  .viewer { background: rgba(5,6,6,.9); grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: auto 1fr; padding: 28px 32px; gap: 0 28px; }
+  .viewer__bar { grid-column: 1 / -1; }
+  .viewer__stage { padding: 0; }
+  .viewer__stage video, .viewer__stage img { max-height: calc(100vh - 140px); }
+  .viewer__info { align-self: end; padding: 0; }
+  .viewer__actions { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 1100px) and (max-width: 1300px) {
+  .desk { grid-template-columns: minmax(0, 1fr) 340px; }
+  .composer { grid-template-columns: 260px minmax(0, 1fr); }
+}
