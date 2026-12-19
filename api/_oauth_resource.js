@@ -1,5 +1,5 @@
 // Описание защищённого ресурса (RFC 9728): где Claude входит, чтобы пользоваться /api/mcp.
-import { origin } from '../_oauth.js';
+import { origin } from './_oauth.js';
 
 export default function handler(req, res) {
   const o = origin(req);

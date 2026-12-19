@@ -1,6 +1,6 @@
 // Регистрация клиента (RFC 7591). Принимаем только адреса возврата Claude.
 import { randomUUID } from 'node:crypto';
-import { readForm, redirectAllowed } from '../_oauth.js';
+import { readForm, redirectAllowed } from './_oauth.js';
 
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json');

@@ -1,6 +1,6 @@
 // Страница входа для Claude: человек вводит свой пароль или код Кадра, и Claude получает доступ.
-import { resolveWho } from '../_lib.js';
-import { readForm, sign, redirectAllowed, fingerprint, subject } from '../_oauth.js';
+import { resolveWho } from './_lib.js';
+import { readForm, sign, redirectAllowed, fingerprint, subject } from './_oauth.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KEEP = ['response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'scope', 'resource'];

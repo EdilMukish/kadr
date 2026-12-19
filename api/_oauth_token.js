@@ -1,5 +1,5 @@
 // Выдача токенов: обмен кода (с PKCE) и обновление.
-import { readForm, verify, sign, pkceOk, whoFromPayload, fingerprint, subject } from '../_oauth.js';
+import { readForm, verify, sign, pkceOk, whoFromPayload, fingerprint, subject } from './_oauth.js';
 
 const DAY = 86400;
 

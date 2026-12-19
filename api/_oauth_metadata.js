@@ -1,5 +1,5 @@
 // Описание сервера входа (RFC 8414).
-import { origin } from '../_oauth.js';
+import { origin } from './_oauth.js';
 
 export default function handler(req, res) {
   const o = origin(req);
