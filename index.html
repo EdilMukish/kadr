@@ -43,10 +43,13 @@
 
     <nav class="modes" role="tablist">
       <button class="mode is-active" role="tab" data-mode="image" aria-selected="true">
-        <span class="mode__num">01</span><span class="mode__name">Фото → видео</span>
+        <span class="mode__num">01 · видео</span><span class="mode__name">Из фото</span>
       </button>
       <button class="mode" role="tab" data-mode="idea" aria-selected="false">
-        <span class="mode__num">02</span><span class="mode__name">Идея → видео</span>
+        <span class="mode__num">02 · видео</span><span class="mode__name">Из идеи</span>
+      </button>
+      <button class="mode" role="tab" data-mode="photo" aria-selected="false">
+        <span class="mode__num">03 · фото</span><span class="mode__name">Новое фото</span>
       </button>
     </nav>
 
@@ -55,8 +58,8 @@
         <input id="file" type="file" accept="image/*" hidden>
         <button type="button" id="pick" class="photo__pick">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2.5h6L17 7h3v12H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-          <b>Выбери фото</b>
-          <small>оно станет первым кадром</small>
+          <b id="pickTitle">Выбери фото</b>
+          <small id="pickHint">оно станет первым кадром</small>
         </button>
         <figure id="preview" class="photo__preview" hidden>
           <img id="previewImg" alt="">
@@ -70,26 +73,23 @@
 
       <div class="ideas" id="ideas"></div>
 
+      <div class="styles">
+        <div class="styles__head"><span class="field-label">Кино-стиль</span><span id="styleName" class="muted small">без стиля</span></div>
+        <div class="styles__row" id="styles"></div>
+      </div>
+
       <div class="settings">
         <div class="row" id="aspectRow" hidden>
           <span class="row__label">Формат</span>
-          <div class="seg" data-name="aspect">
-            <button type="button" data-v="9:16" class="is-on">9:16</button>
-            <button type="button" data-v="1:1">1:1</button>
-            <button type="button" data-v="16:9">16:9</button>
-          </div>
+          <div class="seg" data-name="aspect"></div>
         </div>
-        <div class="row">
+        <div class="row" id="durationRow">
           <span class="row__label">Длина, сек</span>
           <div class="seg seg--tight" data-name="duration"></div>
         </div>
         <div class="row">
           <span class="row__label">Модель</span>
-          <div class="seg" data-name="model">
-            <button type="button" data-v="alibaba/wan-3.0" class="is-on">Wan 3.0</button>
-            <button type="button" data-v="alibaba/happywan">HappyWan</button>
-            <button type="button" data-v="meta/muse-video-2">Muse 2</button>
-          </div>
+          <div class="seg" data-name="model"></div>
         </div>
       </div>
 
@@ -102,11 +102,11 @@
 
     <section class="library">
       <div class="library__head">
-        <h2>Мои видео</h2>
+        <h2>Мои работы</h2>
         <span id="count" class="muted"></span>
       </div>
       <div id="grid" class="grid"></div>
-      <p id="empty" class="empty" hidden>Здесь появятся твои видео.</p>
+      <p id="empty" class="empty" hidden>Здесь появятся твои видео и фото.</p>
     </section>
   </main>
 
@@ -117,7 +117,7 @@
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
       </button>
     </div>
-    <div class="viewer__stage"><video id="player" playsinline controls loop></video></div>
+    <div class="viewer__stage"><video id="player" playsinline controls loop></video><img id="still" alt="" hidden></div>
     <div class="viewer__info">
       <p id="vPrompt" class="viewer__prompt"></p>
       <p id="vMeta" class="muted small"></p>

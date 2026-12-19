@@ -1,14 +1,41 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v7'; // менять вместе с VERSION в api/_lib.js
-// $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
-const PRICE = { 'alibaba/wan-3.0': 0.10, 'alibaba/happywan': 0.10, 'meta/muse-video-2': 0.08 };
-const LENGTHS = {
-  'alibaba/wan-3.0': [5, 10, 15, 20, 30],
-  'alibaba/happywan': [5, 10, 15, 20, 30, 45],
-  'meta/muse-video-2': [5, 10, 15, 20, 30],
+const APP_VERSION = 'v8'; // менять вместе с VERSION в api/_lib.js
+// Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
+const VIDEO_MODELS = {
+  'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
+  'alibaba/happywan': { name: 'HappyWan', short: 'HappyWan', perSec: 0.10, lengths: [5, 10, 15, 20, 30, 45] },
+  'meta/muse-video-2': { name: 'Muse Video 2', short: 'Muse 2', perSec: 0.08, lengths: [5, 10, 15, 20, 30], aspect: true },
 };
-const MODEL_NAME = { 'alibaba/wan-3.0': 'Wan 3.0', 'alibaba/happywan': 'HappyWan', 'meta/muse-video-2': 'Muse Video 2' };
+// Фото: примерная цена за одну картинку (точная пишется после генерации).
+const PHOTO_MODELS = {
+  'bytedance-seed/seedream-5-5': { name: 'Seedream 5.5', short: 'Seedream', price: 0.035 },
+  'google/gemini-3.1-flash-image': { name: 'Nano Banana 2', short: 'Nano Banana', price: 0.07 },
+  'x-ai/grok-imagine-image-2.0': { name: 'Grok Imagine', short: 'Grok', price: 0.04 },
+};
+const MODEL_NAME = Object.fromEntries(
+  [...Object.entries(VIDEO_MODELS), ...Object.entries(PHOTO_MODELS)].map(([k, v]) => [k, v.name]),
+);
+const VIDEO_ASPECTS = ['9:16', '1:1', '16:9'];
+const PHOTO_ASPECTS = ['9:16', '3:4', '1:1', '16:9'];
+// Кино-стили (тексты для модели — на сервере). photo: false — только для видео.
+const STYLES = [
+  { id: 'drone', label: 'Дрон', photo: false },
+  { id: 'pushin', label: 'Наезд', photo: false },
+  { id: 'orbit', label: 'Облёт', photo: false },
+  { id: 'handheld', label: 'Ручная камера' },
+  { id: 'slowmo', label: 'Слоу-мо' },
+  { id: 'film', label: 'Плёнка 35 мм' },
+  { id: 'golden', label: 'Золотой час' },
+  { id: 'noir', label: 'Неон-нуар' },
+  { id: 'epic', label: 'Трейлер' },
+];
+const PHOTO_IDEAS = [
+  'Портрет бегуна на рассвете в горах',
+  'Кроссовки на мокром асфальте, крупный план',
+  'Кофе на подоконнике, утренний свет',
+  'Турник во дворе, силуэт спортсмена',
+];
 const IDEAS = [
   'Медленный пролёт дрона, золотой час',
   'Камера плавно наезжает на лицо',
@@ -25,6 +52,9 @@ const state = {
   aspect: '9:16',
   duration: 5,
   model: 'alibaba/wan-3.0',
+  photoModel: 'bytedance-seed/seedream-5-5',
+  photoAspect: '3:4',
+  style: null,
   videos: [],
   open: null,
   timers: new Map(),
@@ -71,6 +101,12 @@ $('#lockForm').addEventListener('submit', async (e) => {
 // ---------- Режимы и настройки ----------
 document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
+const PROMPT = {
+  image: ['Что происходит в кадре', 'Медленный пролёт дрона, золотой час'],
+  idea: ['Опиши идею', 'Бегун на рассвете в горах Алматы, камера летит следом'],
+  photo: ['Что на фото', 'Портрет бегуна на рассвете, горы Алматы на фоне'],
+};
+
 function setMode(mode) {
   state.mode = mode;
   document.querySelectorAll('.mode').forEach((b) => {
@@ -78,48 +114,85 @@ function setMode(mode) {
     b.classList.toggle('is-active', on);
     b.setAttribute('aria-selected', on);
   });
-  $('#photoBlock').hidden = mode !== 'image';
-  updateAspectRow();
-  $('#promptLabel').textContent = mode === 'image' ? 'Что происходит в кадре' : 'Опиши идею';
-  $('#prompt').placeholder = mode === 'image'
-    ? 'Медленный пролёт дрона, золотой час'
-    : 'Бегун на рассвете в горах Алматы, камера летит следом';
+  const photo = mode === 'photo';
+  $('#photoBlock').hidden = mode === 'idea';
+  $('#photoBlock').classList.toggle('is-compact', photo);
+  $('#pickTitle').textContent = photo ? 'Добавить фото-образец' : 'Выбери фото';
+  $('#pickHint').textContent = photo ? 'по желанию' : 'оно станет первым кадром';
+  $('#durationRow').hidden = photo;
+  $('#promptLabel').textContent = PROMPT[mode][0];
+  $('#prompt').placeholder = PROMPT[mode][1];
+  renderIdeas();
+  if (photo && state.style && STYLES.find((x) => x.id === state.style)?.photo === false) state.style = null;
+  renderStyles();
+  renderSettings();
   hideError();
+}
+
+function segHtml(items, current) {
+  return items.map(([v, label]) => `<button type="button" data-v="${v}" class="${v === current ? 'is-on' : ''}">${label}</button>`).join('');
+}
+
+// Строки настроек зависят от режима и модели.
+function renderSettings() {
+  const photo = state.mode === 'photo';
+  if (photo) {
+    $('[data-name=model]').innerHTML = segHtml(Object.entries(PHOTO_MODELS).map(([k, m]) => [k, m.short]), state.photoModel);
+    $('[data-name=aspect]').innerHTML = segHtml(PHOTO_ASPECTS.map((a) => [a, a]), state.photoAspect);
+    $('#aspectRow').hidden = false;
+  } else {
+    const m = VIDEO_MODELS[state.model];
+    $('[data-name=model]').innerHTML = segHtml(Object.entries(VIDEO_MODELS).map(([k, x]) => [k, x.short]), state.model);
+    $('[data-name=aspect]').innerHTML = segHtml(VIDEO_ASPECTS.map((a) => [a, a]), state.aspect);
+    // Формат нужен для идеи и для Muse (у неё фото — образец, а не первый кадр).
+    $('#aspectRow').hidden = !(state.mode === 'idea' || m.aspect);
+    if (!m.lengths.includes(state.duration)) state.duration = m.lengths.filter((x) => x <= state.duration).pop() || m.lengths[0];
+    $('[data-name=duration]').innerHTML = segHtml(m.lengths.map((x) => [x, String(x)]), state.duration);
+  }
+  updateCost();
 }
 
 document.querySelectorAll('.seg').forEach((seg) => {
   seg.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    seg.querySelectorAll('button').forEach((x) => x.classList.toggle('is-on', x === b));
     const name = seg.dataset.name;
-    state[name] = name === 'duration' ? Number(b.dataset.v) : b.dataset.v;
-    if (name === 'model') renderLengths();
-    updateCost();
+    const v = b.dataset.v;
+    const photo = state.mode === 'photo';
+    if (name === 'model') photo ? (state.photoModel = v) : (state.model = v);
+    else if (name === 'aspect') photo ? (state.photoAspect = v) : (state.aspect = v);
+    else if (name === 'duration') state.duration = Number(v);
+    renderSettings();
   });
 });
 
-// Длины зависят от модели.
-function renderLengths() {
-  const list = LENGTHS[state.model];
-  if (!list.includes(state.duration)) state.duration = list.filter((x) => x <= state.duration).pop() || list[0];
-  $('[data-name=duration]').innerHTML = list
-    .map((s) => `<button type="button" data-v="${s}" class="${s === state.duration ? 'is-on' : ''}">${s}</button>`)
-    .join('');
-}
-
-// Формат нужен для идеи и для Muse (у неё фото — образец, а не первый кадр).
-function updateAspectRow() {
-  $('#aspectRow').hidden = !(state.mode === 'idea' || state.model === 'meta/muse-video-2');
-}
-
 function updateCost() {
-  updateAspectRow();
-  const c = PRICE[state.model] * state.duration;
+  const c = state.mode === 'photo'
+    ? PHOTO_MODELS[state.photoModel].price
+    : VIDEO_MODELS[state.model].perSec * state.duration;
   $('#cost').textContent = `≈ $${c.toFixed(2)}`;
+  $('#go').querySelector('span').textContent = state.mode === 'photo' ? 'Создать фото' : 'Создать видео';
 }
 
-$('#ideas').innerHTML = IDEAS.map((t) => `<button type="button" class="chip"><span>${t}</span></button>`).join('');
+// ---------- Кино-стили ----------
+function renderStyles() {
+  const list = STYLES.filter((x) => state.mode !== 'photo' || x.photo !== false);
+  $('#styles').innerHTML = `<button type="button" class="style style--none ${state.style ? '' : 'is-on'}" data-id="">Без стиля</button>`
+    + list.map((x, i) => `<button type="button" class="style ${state.style === x.id ? 'is-on' : ''}" data-id="${x.id}"><i>${String(i + 1).padStart(2, '0')}</i>${x.label}</button>`).join('');
+  $('#styleName').textContent = state.style ? STYLES.find((x) => x.id === state.style).label : 'без стиля';
+}
+$('#styles').addEventListener('click', (e) => {
+  const b = e.target.closest('.style');
+  if (!b) return;
+  state.style = b.dataset.id || null;
+  renderStyles();
+});
+
+function renderIdeas() {
+  const list = state.mode === 'photo' ? PHOTO_IDEAS : IDEAS;
+  $('#ideas').innerHTML = list.map((t) => `<button type="button" class="chip"><span>${t}</span></button>`).join('');
+}
+
 $('#ideas').addEventListener('click', (e) => {
   const b = e.target.closest('.chip');
   if (!b) return;
@@ -171,33 +244,48 @@ $('#genForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   hideError();
   const prompt = $('#prompt').value.trim();
+  const photo = state.mode === 'photo';
   if (state.mode === 'image' && !state.image) return showError('Сначала выбери фото.');
-  if (state.mode === 'idea' && !prompt) return showError('Опиши идею для видео.');
+  if (state.mode !== 'image' && !prompt) return showError(photo ? 'Опиши, что должно быть на фото.' : 'Опиши идею для видео.');
 
   const go = $('#go');
   go.disabled = true;
-  go.querySelector('span').textContent = 'Отправляю…';
+  go.querySelector('span').textContent = photo ? 'Рисую… до минуты' : 'Отправляю…';
   try {
-    const { video } = await api('/api/generate', {
-      method: 'POST',
-      body: JSON.stringify({
-        prompt,
-        image: state.mode === 'image' ? state.image : null,
-        aspect: state.aspect,
-        duration: state.duration,
-        model: state.model,
-      }),
-    });
-    state.videos.unshift(video);
-    renderGrid();
-    watch(video);
-    toast('Видео в работе. Обычно это от 1 до 5 минут, длинные дольше.');
-    $('.library').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (photo) {
+      const { video } = await api('/api/image', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt, image: state.image, aspect: state.photoAspect, model: state.photoModel, style: state.style,
+        }),
+      });
+      state.videos.unshift(video);
+      renderGrid();
+      loadBalance();
+      openViewer(video);
+    } else {
+      const { video } = await api('/api/generate', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt,
+          image: state.mode === 'image' ? state.image : null,
+          aspect: state.aspect,
+          duration: state.duration,
+          model: state.model,
+          style: state.style,
+        }),
+      });
+      state.videos.unshift(video);
+      renderGrid();
+      watch(video);
+      toast('Видео в работе. Обычно это от 1 до 5 минут, длинные дольше.');
+      $('.library').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   } catch (err) {
     showError(err.message);
   } finally {
     go.disabled = false;
-    go.querySelector('span').textContent = 'Создать видео';
+    updateCost();
   }
 });
 
@@ -259,7 +347,9 @@ function renderGrid() {
     const failed = !busy && v.status !== 'completed';
     const cls = ['card', busy && 'is-busy', failed && 'is-failed'].filter(Boolean).join(' ');
     let media = '';
-    if (v.status === 'completed' && v.video_url) {
+    if (v.mode === 'photo' && v.video_url) {
+      media = `<img src="${esc(v.video_url)}" alt="" loading="lazy">`;
+    } else if (v.status === 'completed' && v.video_url) {
       media = `<video src="${esc(v.video_url)}#t=0.1" muted playsinline preload="metadata"></video>`;
     } else if (v.image_url) {
       media = `<img src="${esc(v.image_url)}" alt="" loading="lazy">`;
@@ -267,7 +357,8 @@ function renderGrid() {
       media = `<div class="card__idea">${esc((v.prompt || '').slice(0, 60))}</div>`;
     }
     const label = busy ? 'Генерирую' : failed ? 'Ошибка' : '';
-    return `<button class="${cls}" data-id="${v.id}">${media}
+    const kind = v.mode === 'photo' ? '<span class="card__kind">Фото</span>' : '';
+    return `<button class="${cls}" data-id="${v.id}">${media}${kind}
       ${label ? `<span class="card__state">${label}</span>` : ''}
       ${v.prompt ? `<span class="card__shade">${esc(v.prompt)}</span>` : ''}
     </button>`;
@@ -279,7 +370,7 @@ $('#grid').addEventListener('click', (e) => {
   if (!c) return;
   const v = state.videos.find((x) => x.id === c.dataset.id);
   if (!v) return;
-  if (v.status === 'completed') openViewer(v);
+  if (v.status === 'completed' && v.video_url) openViewer(v);
   else if (BUSY.includes(v.status)) toast('Ещё генерируется. Я обновлю карточку, когда будет готово.');
   else openFailed(v);
 });
@@ -291,19 +382,26 @@ function openFailed(v) {
 // ---------- Просмотр ----------
 function openViewer(v) {
   state.open = v;
-  $('#player').src = v.video_url;
+  const photo = v.mode === 'photo';
+  $('#player').hidden = photo;
+  $('#still').hidden = !photo;
+  if (photo) $('#still').src = v.video_url;
+  else $('#player').src = v.video_url;
   $('#vPrompt').textContent = v.prompt || 'Без описания';
   const model = MODEL_NAME[v.model] || v.model;
   const date = new Date(v.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const cost = v.cost != null ? ` · $${Number(v.cost).toFixed(2)}` : '';
-  $('#vMeta').textContent = `${model} · ${v.duration} сек · ${date}${cost}`;
+  const cost = v.cost != null ? ` · $${Number(v.cost).toFixed(3).replace(/0$/, '')}` : '';
+  const size = photo ? v.aspect : `${v.duration} сек`;
+  $('#vMeta').textContent = `${model} · ${size} · ${date}${cost}`;
+  $('#again').querySelector('span').textContent = photo ? 'Оживить' : 'Повторить';
   $('#viewer').hidden = false;
-  $('#player').play().catch(() => {});
+  if (!photo) $('#player').play().catch(() => {});
 }
 
 function closeViewer() {
   $('#player').pause();
   $('#player').removeAttribute('src');
+  $('#still').removeAttribute('src');
   $('#viewer').hidden = true;
   state.open = null;
 }
@@ -314,9 +412,11 @@ $('#save').addEventListener('click', async () => {
   if (!v) return;
   try {
     const blob = await (await fetch(v.video_url)).blob();
-    const file = new File([blob], `kadr-${v.id.slice(0, 8)}.mp4`, { type: 'video/mp4' });
+    const type = blob.type || (v.mode === 'photo' ? 'image/png' : 'video/mp4');
+    const ext = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png' }[type] || 'mp4';
+    const file = new File([blob], `kadr-${v.id.slice(0, 8)}.${ext}`, { type });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file] }); // на айфоне: «Сохранить видео»
+      await navigator.share({ files: [file] }); // на айфоне: «Сохранить видео» или «Сохранить изображение»
     } else {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -328,14 +428,28 @@ $('#save').addEventListener('click', async () => {
   }
 });
 
-$('#again').addEventListener('click', () => {
+$('#again').addEventListener('click', async () => {
   const v = state.open;
   if (!v) return;
   closeViewer();
-  setMode(v.mode === 'image' ? 'image' : 'idea');
-  $('#prompt').value = v.prompt || '';
-  if (v.mode === 'image' && v.image_url) {
-    toast('Выбери фото ещё раз, текст я подставил');
+  if (v.mode === 'photo') {
+    // «Оживить»: готовое фото становится первым кадром видео.
+    setMode('image');
+    try {
+      const blob = await (await fetch(v.video_url)).blob();
+      state.image = await shrink(blob);
+      $('#previewImg').src = state.image;
+      $('#preview').hidden = false;
+      $('#pick').hidden = true;
+      $('#prompt').value = '';
+      toast('Фото уже в кадре. Опиши движение и выбери стиль.');
+    } catch {
+      toast('Не получилось взять это фото');
+    }
+  } else {
+    setMode(v.mode === 'image' ? 'image' : 'idea');
+    $('#prompt').value = (v.prompt || '').replace(/ · [^·]+$/, '');
+    if (v.mode === 'image' && v.image_url) toast('Выбери фото ещё раз, текст я подставил');
   }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
@@ -380,8 +494,6 @@ async function checkVersion() {
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 setMode('image');
-renderLengths();
-updateCost();
 if (!pw()) showLock();
 else loadVideos()
   .then(() => { $('#app').hidden = false; loadBalance(); })

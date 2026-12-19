@@ -11,6 +11,37 @@ export const MODELS = {
 };
 export const ASPECTS = ['9:16', '1:1', '16:9'];
 
+// Модели для фото. Цены — OpenRouter /api/v1/images (19 дек 2026), примерные; точная цена приходит в ответе.
+export const IMAGE_MODELS = {
+  'bytedance-seed/seedream-5-5': { label: 'Seedream 5.5', resolution: '2K' },
+  'google/gemini-3.1-flash-image': { label: 'Nano Banana 2', resolution: '1K' },
+  'x-ai/grok-imagine-image-2.0': { label: 'Grok Imagine', resolution: '1K' },
+};
+export const IMAGE_ASPECTS = ['9:16', '3:4', '1:1', '16:9'];
+
+// Кинематографичные стили. Для видео — движение камеры и свет, для фото — только свет и картинка.
+export const STYLES = {
+  drone:    { label: 'Дрон', video: 'cinematic aerial drone shot, smooth forward flight, sweeping reveal of the scene' },
+  pushin:   { label: 'Наезд', video: 'slow cinematic dolly push-in toward the subject, shallow depth of field' },
+  orbit:    { label: 'Облёт', video: 'smooth 360-degree orbit camera move around the subject' },
+  handheld: { label: 'Ручная камера', video: 'handheld documentary camera, subtle natural shake, real candid moment', photo: 'candid documentary photograph, natural light, real moment' },
+  slowmo:   { label: 'Слоу-мо', video: 'high frame rate slow motion, crisp details, dramatic timing', photo: 'frozen motion, fast shutter, crisp splashes and particles' },
+  film:     { label: 'Плёнка 35 мм', video: 'shot on 35mm film, natural grain, soft halation, muted cinematic color grade', photo: '35mm film photograph, natural grain, soft halation, muted cinematic colors' },
+  golden:   { label: 'Золотой час', video: 'golden hour sunlight, warm backlight, long shadows, gentle lens flare', photo: 'golden hour sunlight, warm backlight, long shadows, gentle lens flare' },
+  noir:     { label: 'Неон-нуар', video: 'neon noir, rain-soaked street, teal and magenta neon reflections, moody contrast', photo: 'neon noir, teal and magenta neon, rain reflections, moody high contrast' },
+  epic:     { label: 'Трейлер', video: 'epic movie trailer shot, anamorphic widescreen look, dramatic lighting, volumetric fog', photo: 'epic movie still, anamorphic look, dramatic lighting, volumetric fog' },
+};
+
+// Добавляет стиль к тексту пользователя. Возвращает текст для модели и подпись для истории.
+export function withStyle(text, styleId, kind) {
+  const s = STYLES[styleId];
+  const add = s && s[kind];
+  return {
+    prompt: add ? `${text}. Cinematic style: ${add}.` : text,
+    label: add ? `${text} · ${s.label}` : text,
+  };
+}
+
 export function send(res, status, data) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -82,6 +113,14 @@ export async function orDownload(url) {
   return Buffer.from(await r.arrayBuffer());
 }
 
+export function orImage(body) {
+  return orJson('/images', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 export function orKeyInfo() {
   return orJson('/key');
 }
@@ -107,7 +146,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v7'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v8'; // менять вместе с APP_VERSION в app.js
 
 async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;

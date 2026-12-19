@@ -69,14 +69,14 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .balance.is-low { background: var(--danger); }
 
 /* ---------- Режимы ---------- */
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 16px; }
 .mode {
   text-align: left; padding: 14px 14px 13px; background: var(--surface);
   border-bottom: 3px solid transparent; transition: background .2s, border-color .2s;
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
 }
-.mode__num { display: block; font: 700 11px/1 var(--display); color: var(--muted); margin-bottom: 8px; letter-spacing: .1em; }
-.mode__name { font-weight: 700; font-size: 15px; }
+.mode__num { display: block; font: 700 10px/1 var(--display); color: var(--muted); margin-bottom: 8px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.mode__name { font-weight: 700; font-size: 15px; white-space: nowrap; }
 .mode.is-active { background: var(--surface-2); border-color: var(--lime); }
 .mode.is-active .mode__num { color: var(--lime); }
 
@@ -203,7 +203,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; background: var(--surface); }
 .icon-btn svg { width: 22px; height: 22px; }
 .viewer__stage { display: grid; place-items: center; min-height: 0; padding: 8px 0; }
-.viewer__stage video { max-width: 100%; max-height: 100%; background: #000; }
+.viewer__stage video, .viewer__stage img { max-width: 100%; max-height: 100%; background: #000; object-fit: contain; }
 .viewer__info { padding: 0 18px; max-width: 560px; width: 100%; margin: 0 auto; }
 .viewer__prompt { margin: 0 0 4px; font-weight: 600; }
 .viewer__actions { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin-top: 14px; }
@@ -224,3 +224,34 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 
 .ver { margin-top: 18px; text-align: center; font-size: 12px; }
 .seg--tight button { padding: 8px 9px; min-width: 34px; }
+
+/* ---------- Компактное фото-образец в режиме «Новое фото» ---------- */
+.photo.is-compact .photo__pick { aspect-ratio: auto; min-height: 92px; grid-auto-flow: column; gap: 12px; align-items: center; }
+.photo.is-compact .photo__pick svg { width: 28px; height: 28px; margin: 0; }
+.photo.is-compact .photo__pick b { font-size: 14px; }
+.photo.is-compact .photo__pick small { display: none; }
+.photo.is-compact .photo__preview img { max-height: 30vh; }
+
+/* ---------- Кино-стили ---------- */
+.styles { display: grid; gap: 8px; margin-top: 4px; }
+.styles__head { display: flex; justify-content: space-between; align-items: baseline; }
+.styles__row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 2px 18px 4px; }
+.styles__row::-webkit-scrollbar { display: none; }
+.style {
+  flex: none; width: 96px; height: 72px; position: relative; text-align: left;
+  padding: 10px; display: flex; align-items: flex-end;
+  font-size: 13px; font-weight: 700; line-height: 1.15; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  transition: border-color .15s, background .15s, color .15s;
+}
+.style i { position: absolute; top: 10px; left: 10px; font: 700 10px/1 var(--display); color: var(--muted); font-style: normal; letter-spacing: .06em; }
+.style.is-on { background: var(--lime); color: var(--ink); border-color: var(--lime); }
+.style.is-on i { color: var(--ink); opacity: .6; }
+.style--none { width: 72px; color: var(--muted); }
+.card__kind {
+  position: absolute; top: 10px; right: 10px; padding: 5px 7px;
+  font: 700 10px/1 var(--display); letter-spacing: .06em; text-transform: uppercase;
+  background: rgba(12,14,13,.75); color: var(--text);
+}
+@media (max-width: 380px) { .mode__name { font-size: 13px; } .mode { padding: 12px 10px 11px; } }

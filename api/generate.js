@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   send, checkAuth, readJson, MODELS, ASPECTS,
-  orSubmit, dbInsert, storagePut,
+  orSubmit, dbInsert, storagePut, withStyle,
 } from './_lib.js';
 
 export default async function handler(req, res) {
@@ -32,9 +32,11 @@ export default async function handler(req, res) {
       imageUrl = await storagePut(`inputs/${randomUUID()}.${ext}`, buf, m[1]);
     }
 
+    const base = prompt || 'Оживи это фото: плавное естественное движение, кинематографичная камера';
+    const styled = withStyle(base, body.style, 'video');
     const request = {
       model,
-      prompt: prompt || 'Оживи это фото: плавное естественное движение, кинематографичная камера',
+      prompt: styled.prompt,
       duration,
       resolution: '720p',
     };
@@ -50,7 +52,7 @@ export default async function handler(req, res) {
     const job = await orSubmit(request);
 
     const row = await dbInsert({
-      mode, prompt, model, duration, aspect: request.aspect_ratio || null,
+      mode, prompt: body.style ? styled.label : prompt, model, duration, aspect: request.aspect_ratio || null,
       image_url: imageUrl, job_id: job.id, status: job.status || 'pending',
     });
 
