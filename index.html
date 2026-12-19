@@ -37,7 +37,7 @@
   <!-- Приложение -->
   <main id="app" class="app" hidden>
     <header class="top">
-      <div class="mark">КАДР<i></i></div>
+      <h1 class="mark">КАДР<i></i></h1>
       <div class="top__right">
         <div id="balance" class="balance" hidden></div>
         <button type="button" id="peopleBtn" class="top__btn" hidden>Люди</button>
@@ -125,7 +125,7 @@
 
         <div class="coach__script" id="script" hidden>
           <span class="field-label">Сценарий: идея → короткие сцены</span>
-          <p class="muted small">Каждая сцена — отдельный ролик. Так дешевле переснять одну сцену, а не весь фильм.</p>
+          <p class="muted small">Каждая сцена делается отдельным роликом, поэтому неудачную можно переснять, не платя за весь фильм.</p>
           <div class="row row--bare">
             <span class="row__label">Всего, сек</span>
             <div class="seg" id="scriptTotal">
@@ -145,11 +145,11 @@
       <button id="go" class="btn btn--primary btn--go" type="submit">
         <span>Создать видео</span><em id="cost">≈ $0.50</em>
       </button>
-      <p class="hotkey muted small">⌘ + Enter — создать · фото можно перетащить или вставить</p>
+      <p class="hotkey muted small"><kbd id="hotkeyMod">⌘</kbd> <kbd>Enter</kbd> создаёт. Фото можно перетащить в окно или вставить.</p>
 
       <div class="latest" id="latest" hidden>
         <div class="latest__head"><span class="field-label">Последняя работа</span><span id="latestMeta" class="muted small"></span></div>
-        <div class="latest__media" id="latestMedia"></div>
+        <button type="button" class="latest__media" id="latestMedia" aria-label="Открыть последнюю работу"></button>
         <p class="latest__prompt" id="latestPrompt"></p>
       </div>
       </section>

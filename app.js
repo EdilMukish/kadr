@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v14'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v15'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -588,7 +588,7 @@ $('#again').addEventListener('click', async () => {
       $('#previewImg').src = v.image_url;
       $('#preview').hidden = false;
       $('#pick').hidden = true;
-      toast('Фото и текст на месте. Можно менять и создавать.');
+      toast('Фото и описание вернул в поле, можно править.');
     }
   }
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -745,7 +745,7 @@ function analyze() {
   else if (words < 5) warn = 'Слишком коротко: модель додумает сама, и часто приходится переделывать. Добавь детали.';
   else if (words > 90) warn = 'Длинно: после 60–70 слов модели теряют детали. Оставь главное.';
   else if (!photo && steps >= 1 && state.duration <= 5) warn = 'Для 5 секунд хватит одного действия. Убери «потом» или возьми 10 сек. Несколько сцен лучше разбить кнопкой «Сценарий по сценам».';
-  else if (!photo && steps >= 2) warn = 'Несколько сцен в одном ролике модели путают. Разбей на сцены — переснять одну дешевле.';
+  else if (!photo && steps >= 2) warn = 'Несколько сцен в одном ролике модели путают. Разбей на сцены: одну сцену переснять дешевле.';
   else if (RX.text.test(t)) warn = 'Надписи модели часто искажают. Добавь текст потом при монтаже.';
   $('#warn').textContent = warn;
   $('#warn').hidden = !warn;
@@ -883,6 +883,9 @@ $('#shots').addEventListener('click', (e) => {
 });
 
 // ---------- Десктоп: клавиши, перетаскивание, вставка ----------
+// На Windows и Linux вместо ⌘ — Ctrl.
+if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('#hotkeyMod').textContent = 'Ctrl';
+
 $('#latestMedia').addEventListener('click', () => {
   const v = state.videos.find((x) => x.id === $('#latest').dataset.id);
   if (v) openViewer(v);
