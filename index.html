@@ -14,7 +14,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&family=Unbounded:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -23,11 +23,11 @@
   <section id="lock" class="lock" hidden>
     <div class="lock__inner">
       <div class="mark mark--xl">КАДР<i></i></div>
-      <p class="lock__sub">Фото и идеи в видео</p>
+      <p class="lock__sub">Видео и фото из снимка или идеи</p>
       <form id="lockForm" class="lock__form" autocomplete="off">
         <label class="field-label" for="pw">Пароль или код доступа</label>
         <input id="pw" class="input" type="password" inputmode="text" enterkeyhint="go" required>
-        <p id="lockError" class="error" hidden></p>
+        <p id="lockError" class="error" role="alert" hidden></p>
         <button class="btn btn--primary" type="submit"><span>Войти</span></button>
       </form>
       <p id="ver" class="muted small ver"></p>
@@ -45,14 +45,14 @@
       </div>
     </header>
 
-    <nav class="modes" role="tablist">
-      <button class="mode is-active" role="tab" data-mode="image" aria-selected="true">
+    <nav class="modes" aria-label="Что делаем">
+      <button type="button" class="mode is-active" data-mode="image" aria-pressed="true">
         <span class="mode__num">01 · видео</span><span class="mode__name">Из фото</span>
       </button>
-      <button class="mode" role="tab" data-mode="idea" aria-selected="false">
+      <button type="button" class="mode" data-mode="idea" aria-pressed="false">
         <span class="mode__num">02 · видео</span><span class="mode__name">Из идеи</span>
       </button>
-      <button class="mode" role="tab" data-mode="photo" aria-selected="false">
+      <button type="button" class="mode" data-mode="photo" aria-pressed="false">
         <span class="mode__num">03 · фото</span><span class="mode__name">Новое фото</span>
       </button>
     </nav>
@@ -82,7 +82,7 @@
         <div class="coach__checks" id="checks"></div>
         <p class="coach__warn" id="warn" hidden></p>
         <div class="coach__actions">
-          <button type="button" id="improve" class="btn btn--line"><span>Улучшить промпт</span><em>бесплатно</em></button>
+          <button type="button" id="improve" class="btn btn--line"><span>Улучшить описание</span><em>бесплатно</em></button>
           <button type="button" id="scriptOpen" class="btn btn--line"><span>Сценарий по сценам</span></button>
         </div>
 
@@ -104,9 +104,9 @@
           <div class="row row--bare">
             <span class="row__label">Всего, сек</span>
             <div class="seg" id="scriptTotal">
-              <button type="button" data-v="15" class="is-on">15</button>
-              <button type="button" data-v="30">30</button>
-              <button type="button" data-v="45">45</button>
+              <button type="button" data-v="15" class="is-on" aria-pressed="true">15</button>
+              <button type="button" data-v="30" aria-pressed="false">30</button>
+              <button type="button" data-v="45" aria-pressed="false">45</button>
             </div>
           </div>
           <button type="button" id="scriptGo" class="btn btn--primary"><span>Разбить на сцены</span><em>бесплатно</em></button>
@@ -135,7 +135,7 @@
         </div>
       </div>
 
-      <p id="formError" class="error" hidden></p>
+      <p id="formError" class="error" role="alert" hidden></p>
 
       <button id="go" class="btn btn--primary btn--go" type="submit">
         <span>Создать видео</span><em id="cost">≈ $0.50</em>
@@ -153,7 +153,7 @@
   </main>
 
   <!-- Просмотр -->
-  <div id="viewer" class="viewer" hidden>
+  <dialog id="viewer" class="viewer" aria-label="Просмотр работы">
     <div class="viewer__bar">
       <button type="button" id="close" class="icon-btn" aria-label="Закрыть">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
@@ -169,13 +169,13 @@
         <button type="button" id="del" class="btn btn--ghost"><span>Удалить</span></button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- Люди (только админ) -->
-  <div id="people" class="sheet" hidden>
+  <dialog id="people" class="sheet" aria-labelledby="peopleTitle">
     <div class="sheet__inner">
       <div class="sheet__head">
-        <h2>Люди</h2>
+        <h2 id="peopleTitle">Люди</h2>
         <button type="button" id="peopleClose" class="icon-btn" aria-label="Закрыть">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
         </button>
@@ -195,12 +195,24 @@
         <button type="button" id="codeShare" class="btn btn--primary"><span>Отправить код</span></button>
       </div>
 
-      <p id="peopleError" class="error" hidden></p>
+      <p id="peopleError" class="error" role="alert" hidden></p>
       <div id="peopleList" class="plist"></div>
     </div>
-  </div>
+  </dialog>
 
-  <div id="toast" class="toast" hidden></div>
+  <!-- Подтверждение: дорогой ролик, удаление, новый код -->
+  <dialog id="ask" class="ask" aria-labelledby="askTitle">
+    <form method="dialog" class="ask__inner">
+      <h2 id="askTitle"></h2>
+      <p id="askText" class="muted"></p>
+      <div class="ask__btns">
+        <button value="ok" id="askOk" class="btn btn--primary"><span></span></button>
+        <button value="no" class="btn"><span>Отмена</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="/app.js" type="module"></script>
 </body>
