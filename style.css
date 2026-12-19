@@ -323,7 +323,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .shots__sum { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
 
 /* ---------- Фокус с клавиатуры ---------- */
-:where(button, summary, .input):focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+:where(button, summary):focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 
 /* ---------- Кнопка «Создать» всегда под рукой ---------- */
 .btn--go {
