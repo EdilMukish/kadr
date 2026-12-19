@@ -2,13 +2,13 @@
 
 const OR_BASE = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
 
+// Цены и длины — из OpenRouter /api/v1/videos/models (19 дек 2026), 720p.
 export const MODELS = {
-  'alibaba/wan-3.0': { label: 'Wan 3.0', perSec: 0.06 },
-  'alibaba/happywan': { label: 'HappyWan', perSec: 0.08 },
+  'alibaba/wan-3.0': { label: 'Wan 3.0', perSec: 0.10, min: 2, max: 30 },
+  'alibaba/happywan': { label: 'HappyWan', perSec: 0.10, min: 2, max: 45 },
   // Meta Muse Video 2: со звуком, фото идёт как образец (reference), а не первый кадр.
-  'meta/muse-video-2': { label: 'Muse Video 2', perSec: 0.08, imageAs: 'reference' },
+  'meta/muse-video-2': { label: 'Muse Video 2', perSec: 0.08, min: 4, max: 30, imageAs: 'reference' },
 };
-export const DURATIONS = [5, 10];
 export const ASPECTS = ['9:16', '1:1', '16:9'];
 
 export function send(res, status, data) {
@@ -107,7 +107,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v6'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v7'; // менять вместе с APP_VERSION в app.js
 
 async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;

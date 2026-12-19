@@ -223,3 +223,4 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 }
 
 .ver { margin-top: 18px; text-align: center; font-size: 12px; }
+.seg--tight button { padding: 8px 9px; min-width: 34px; }

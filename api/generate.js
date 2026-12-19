@@ -1,7 +1,7 @@
 // POST /api/generate — запускает генерацию видео.
 import { randomUUID } from 'node:crypto';
 import {
-  send, checkAuth, readJson, MODELS, DURATIONS, ASPECTS,
+  send, checkAuth, readJson, MODELS, ASPECTS,
   orSubmit, dbInsert, storagePut,
 } from './_lib.js';
 
@@ -13,7 +13,9 @@ export default async function handler(req, res) {
     const body = await readJson(req);
     const prompt = String(body.prompt || '').trim().slice(0, 2000);
     const model = MODELS[body.model] ? body.model : 'alibaba/wan-3.0';
-    const duration = DURATIONS.includes(Number(body.duration)) ? Number(body.duration) : 5;
+    const m = MODELS[model];
+    const d = Math.round(Number(body.duration) || 5);
+    const duration = Math.min(m.max, Math.max(m.min, d));
     const aspect = ASPECTS.includes(body.aspect) ? body.aspect : '9:16';
     const mode = body.image ? 'image' : 'idea';
 

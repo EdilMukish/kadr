@@ -1,7 +1,13 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v6'; // менять вместе с VERSION в api/_lib.js
-const PRICE = { 'alibaba/wan-3.0': 0.06, 'alibaba/happywan': 0.08, 'meta/muse-video-2': 0.08 }; // $ за секунду, примерно
+const APP_VERSION = 'v7'; // менять вместе с VERSION в api/_lib.js
+// $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
+const PRICE = { 'alibaba/wan-3.0': 0.10, 'alibaba/happywan': 0.10, 'meta/muse-video-2': 0.08 };
+const LENGTHS = {
+  'alibaba/wan-3.0': [5, 10, 15, 20, 30],
+  'alibaba/happywan': [5, 10, 15, 20, 30, 45],
+  'meta/muse-video-2': [5, 10, 15, 20, 30],
+};
 const MODEL_NAME = { 'alibaba/wan-3.0': 'Wan 3.0', 'alibaba/happywan': 'HappyWan', 'meta/muse-video-2': 'Muse Video 2' };
 const IDEAS = [
   'Медленный пролёт дрона, золотой час',
@@ -88,9 +94,19 @@ document.querySelectorAll('.seg').forEach((seg) => {
     seg.querySelectorAll('button').forEach((x) => x.classList.toggle('is-on', x === b));
     const name = seg.dataset.name;
     state[name] = name === 'duration' ? Number(b.dataset.v) : b.dataset.v;
+    if (name === 'model') renderLengths();
     updateCost();
   });
 });
+
+// Длины зависят от модели.
+function renderLengths() {
+  const list = LENGTHS[state.model];
+  if (!list.includes(state.duration)) state.duration = list.filter((x) => x <= state.duration).pop() || list[0];
+  $('[data-name=duration]').innerHTML = list
+    .map((s) => `<button type="button" data-v="${s}" class="${s === state.duration ? 'is-on' : ''}">${s}</button>`)
+    .join('');
+}
 
 // Формат нужен для идеи и для Muse (у неё фото — образец, а не первый кадр).
 function updateAspectRow() {
@@ -175,7 +191,7 @@ $('#genForm').addEventListener('submit', async (e) => {
     state.videos.unshift(video);
     renderGrid();
     watch(video);
-    toast('Видео в работе. Обычно это 1–3 минуты.');
+    toast('Видео в работе. Обычно это от 1 до 5 минут, длинные дольше.');
     $('.library').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
     showError(err.message);
@@ -364,6 +380,7 @@ async function checkVersion() {
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 setMode('image');
+renderLengths();
 updateCost();
 if (!pw()) showLock();
 else loadVideos()
