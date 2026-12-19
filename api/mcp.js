@@ -15,7 +15,7 @@ const usd = (n) => `$${Number(n).toFixed(n < 0.01 ? 4 : 2)}`;
 
 const INSTRUCTIONS = [
   'Кадр — личный генератор видео и фото пользователя. Все генерации платные и списываются с его ключа OpenRouter (у участников — с личного лимита).',
-  'Порядок работы: 1) kadr_guide или check_prompt (бесплатно); 2) при необходимости improve_prompt или build_scenario (доли цента);',
+  'Порядок работы: 1) kadr_guide или check_prompt (бесплатно); 2) при необходимости improve_prompt или build_scenario (обычно бесплатно);',
   '3) quote_price, покажи цену пользователю и получи его согласие; 4) generate_photo или generate_video с confirm_price_usd, равным цене;',
   '5) для видео — check_video, пока статус не completed (обычно 1–5 минут).',
   'Советуй сначала короткий тест (5 сек), одно действие на ролик, промпт на английском 30–60 слов.',
@@ -52,7 +52,7 @@ const TOOLS = [
   {
     name: 'improve_prompt',
     title: 'Улучшить промпт',
-    description: 'Платно, примерно $0.0003–0.002 за вызов (дешёвая текстовая модель). Переписывает промпт на английском, объясняет по-русски, что исправлено, и советует модель и длину с ценой.',
+    description: 'Обычно бесплатно (бесплатная модель OpenRouter), иначе примерно $0.0003–0.002. Переписывает промпт на английском, объясняет по-русски, что исправлено, и советует модель и длину с ценой.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -70,7 +70,7 @@ const TOOLS = [
   {
     name: 'build_scenario',
     title: 'Сценарий по сценам',
-    description: 'Платно, примерно $0.001–0.002 за вызов. Разбивает идею на короткие сцены (каждая — отдельный ролик 5–10 сек) и считает общую цену для выбранной модели.',
+    description: 'Обычно бесплатно, иначе примерно $0.001–0.002. Разбивает идею на короткие сцены (каждая — отдельный ролик 5–10 сек) и считает общую цену для выбранной модели.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -200,7 +200,7 @@ async function runTool(who, name, a = {}) {
       } else if (r.model && IMAGE_MODELS[r.model]) {
         r.recommended = { model: r.model, price_usd: IMAGE_MODELS[r.model].price };
       }
-      return json(r, `Помощник стоил ${r.cost != null ? usd(r.cost) : 'меньше цента'}.`);
+      return json(r, r.free ? 'Помощник: бесплатно.' : `${r.free ? 'Помощник: бесплатно.' : `Помощник стоил ${r.cost != null ? usd(r.cost) : 'меньше цента'}.`}`);
     }
     case 'build_scenario': {
       const r = await assist(who, { task: 'script', text: a.idea, total: a.total_seconds });
@@ -208,7 +208,7 @@ async function runTool(who, name, a = {}) {
       const shots = (r.shots || []).map((s) => ({ ...s, ...videoQuote({ model, duration: s.duration }) }));
       const total = shots.reduce((x, s) => x + s.price, 0);
       return json({ model, shots, total_price_usd: Math.round(total * 100) / 100, tips: r.tips, cost: r.cost },
-        `Сценарий из ${shots.length} сцен, все на ${MODELS[model].label}: около ${usd(total)}. Помощник стоил ${r.cost != null ? usd(r.cost) : 'меньше цента'}.`);
+        `Сценарий из ${shots.length} сцен, все на ${MODELS[model].label}: около ${usd(total)}. ${r.free ? 'Помощник: бесплатно.' : `Помощник стоил ${r.cost != null ? usd(r.cost) : 'меньше цента'}.`}`);
     }
     case 'generate_photo': {
       const q = photoQuote(a);

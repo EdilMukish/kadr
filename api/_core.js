@@ -175,7 +175,10 @@ export function checkPrompt({ text = '', kind = 'video', duration = 5, style = n
 }
 
 // ---------- Помощник по промптам (дешёвая текстовая модель) ----------
+// Сначала бесплатные модели OpenRouter (у них лимит запросов), при отказе — дешёвые платные.
+const FREE_MODELS = ['z-ai/glm-5.3:free', 'nvidia/nemotron-3.5-lightning:free', 'openrouter/free'];
 const TEXT_MODELS = ['deepseek/deepseek-v4.1-flash-1214', 'mistralai/mistral-5-flash', 'meta/muse-ember-1.1'];
+const FREE_TIMEOUT_MS = 25000;
 const ASSIST_ESTIMATE = 0.01; // резерв для участника; реальная цена обычно меньше $0.002
 
 const GUIDE = [
@@ -233,19 +236,31 @@ export async function assist(who, b) {
   const task = b.task === 'script' ? scriptTask({ ...b, text }) : improveTask({ ...b, text });
   let reserved = await hold(who, ASSIST_ESTIMATE, 'помощник');
   try {
-    const out = await orChat({
-      models: TEXT_MODELS,
-      messages: [{ role: 'system', content: GUIDE }, { role: 'user', content: task }],
-      response_format: { type: 'json_object' },
-      temperature: 0.6,
-      max_tokens: 1600,
-      usage: { include: true },
-    });
-    const data = parseJson(out?.choices?.[0]?.message?.content || '');
-    const cost = out?.usage?.cost ?? null;
+    const messages = [{ role: 'system', content: GUIDE }, { role: 'user', content: task }];
+    let out = null;
+    let data = null;
+    // 1) Бесплатно: если модель занята, долго думает или ответ не разобрать — идём дальше.
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), FREE_TIMEOUT_MS);
+      try {
+        out = await orChat({ models: FREE_MODELS, messages, temperature: 0.6, max_tokens: 1600, usage: { include: true } }, ctl.signal);
+      } finally { clearTimeout(timer); }
+      data = parseJson(out?.choices?.[0]?.message?.content || '');
+    } catch { out = null; data = null; }
+    // 2) Запасной вариант: дешёвая платная модель (доли цента).
+    if (!data) {
+      out = await orChat({
+        models: TEXT_MODELS, messages, response_format: { type: 'json_object' },
+        temperature: 0.6, max_tokens: 1600, usage: { include: true },
+      });
+      data = parseJson(out?.choices?.[0]?.message?.content || '');
+    }
+    const free = /:free$/.test(out?.model || '') || out?.usage?.cost === 0;
+    const cost = free ? 0 : (out?.usage?.cost ?? null);
     if (reserved) await addSpent(who.id, (cost ?? ASSIST_ESTIMATE) - reserved);
     reserved = 0;
-    return { ...data, cost, used: out?.model || null };
+    return { ...data, cost, free, used: out?.model || null };
   } finally {
     if (reserved) await addSpent(who.id, -reserved);
   }

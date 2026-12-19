@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v11'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v12'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -661,7 +661,7 @@ $('#improve').addEventListener('click', async () => {
       rec = `Совет: <b>${m.name} · ${d} сек · ≈ $${(m.perSec * d).toFixed(2)}</b>`;
     } else if (m && photo) rec = `Совет: <b>${m.name} · ≈ $${m.price.toFixed(2)}</b>`;
     if (r.why) rec += `<br>${esc(r.why)}`;
-    if (r.cost != null) rec += `<br><span class="muted">Помощник стоил $${Number(r.cost).toFixed(4)}</span>`;
+    rec += `<br><span class="muted">${r.free ? 'Помощник: бесплатно' : `Помощник стоил $${Number(r.cost ?? 0).toFixed(4)}`}</span>`;
     $('#impRec').innerHTML = rec;
     $('#impRec').hidden = !rec;
     $('#improved').hidden = false;
@@ -722,7 +722,7 @@ $('#scriptGo').addEventListener('click', async () => {
         <div><div class="shot__t">${esc(s.title || 'Сцена')}</div><div class="shot__d">${nearestLength(state.model, s.duration)} сек · ${esc(s.prompt_ru || '')}</div></div>
         <button type="button" data-i="${i}">Взять</button>
       </div>`).join('')
-      + (shots.length ? `<p class="shots__sum">Все сцены на ${m.name}: ${total} сек ≈ $${(m.perSec * total).toFixed(2)}${r.cost != null ? ` · сценарий стоил $${Number(r.cost).toFixed(4)}` : ''}</p>` : '');
+      + (shots.length ? `<p class="shots__sum">Все сцены на ${m.name}: ${total} сек ≈ $${(m.perSec * total).toFixed(2)}${r.free ? ' · сценарий бесплатно' : r.cost != null ? ` · сценарий стоил $${Number(r.cost).toFixed(4)}` : ''}</p>` : '');
     $('#scriptTips').innerHTML = (r.tips || []).map((x) => `<li>${esc(x)}</li>`).join('');
     loadBalance();
   } catch (err) { showError(err.message); }
