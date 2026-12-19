@@ -18,7 +18,7 @@ export function send(res, status, data) {
 
 // Пароль обязателен: без него любой, у кого есть ссылка, тратил бы деньги с ключа.
 export function checkAuth(req, res) {
-  const expected = process.env.APP_PASSWORD;
+  const expected = (process.env.APP_PASSWORD || process.env.app_password || '').trim();
   if (!expected) {
     send(res, 500, { error: 'В Vercel не задан APP_PASSWORD. Добавь его в Environment Variables и сделай Redeploy.' });
     return false;
@@ -32,7 +32,8 @@ export function checkAuth(req, res) {
 }
 
 function need(name) {
-  const v = process.env[name];
+  // Принимаем и имя в нижнем регистре, и пробелы по краям.
+  const v = (process.env[name] || process.env[name.toLowerCase()] || '').trim();
   if (!v) throw new Error(`В Vercel не задан ${name}`);
   return v;
 }
@@ -94,8 +95,14 @@ function sbHeaders(extra = {}) {
   return h;
 }
 
+// Берём только адрес проекта: https://xxxx.supabase.co, даже если вставили с /rest/v1/.
 function sbUrl() {
-  return need('SUPABASE_URL').replace(/\/+$/, '');
+  const raw = need('SUPABASE_URL');
+  try {
+    return new URL(raw.startsWith('http') ? raw : `https://${raw}`).origin;
+  } catch {
+    throw new Error('SUPABASE_URL должен выглядеть так: https://xxxx.supabase.co');
+  }
 }
 
 async function sbRest(path, init = {}) {
