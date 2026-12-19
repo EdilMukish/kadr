@@ -1,4 +1,5 @@
 -- Вставь целиком в Supabase → SQL Editor → Run.
+-- После этого так же выполни migrations/002_members.sql (участники и лимиты).
 
 create table if not exists public.videos (
   id          uuid primary key default gen_random_uuid(),

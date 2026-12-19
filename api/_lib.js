@@ -1,4 +1,5 @@
 // Общие помощники для серверных функций (файлы с "_" Vercel не делает адресами).
+import { createHash, randomInt } from 'node:crypto';
 
 const OR_BASE = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
 
@@ -13,9 +14,9 @@ export const ASPECTS = ['9:16', '1:1', '16:9'];
 
 // Модели для фото. Цены — OpenRouter /api/v1/images (19 дек 2026), примерные; точная цена приходит в ответе.
 export const IMAGE_MODELS = {
-  'bytedance-seed/seedream-5-5': { label: 'Seedream 5.5', resolution: '2K' },
-  'google/gemini-3.1-flash-image': { label: 'Nano Banana 2', resolution: '1K' },
-  'x-ai/grok-imagine-image-2.0': { label: 'Grok Imagine', resolution: '1K' },
+  'bytedance-seed/seedream-5-5': { label: 'Seedream 5.5', resolution: '2K', price: 0.035 },
+  'google/gemini-3.1-flash-image': { label: 'Nano Banana 2', resolution: '1K', price: 0.08 },
+  'x-ai/grok-imagine-image-2.0': { label: 'Grok Imagine', resolution: '1K', price: 0.05 },
 };
 export const IMAGE_ASPECTS = ['9:16', '3:4', '1:1', '16:9'];
 
@@ -49,19 +50,64 @@ export function send(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-// Пароль обязателен: без него любой, у кого есть ссылка, тратил бы деньги с ключа.
-export function checkAuth(req, res) {
+// Вход: пароль админа (APP_PASSWORD) или личный код участника из таблицы members.
+// Без APP_PASSWORD приложение не работает: иначе любой с ссылкой тратил бы деньги с ключа.
+export function normCode(c) {
+  return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+export function hashCode(code) {
+  return createHash('sha256').update(normCode(code)).digest('hex');
+}
+const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function newCode() {
+  let s = '';
+  for (let i = 0; i < 8; i++) s += ALPH[randomInt(ALPH.length)];
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+export async function auth(req, res, { admin = false } = {}) {
   const expected = (process.env.APP_PASSWORD || process.env.app_password || '').trim();
   if (!expected) {
     send(res, 500, { error: 'В Vercel не задан APP_PASSWORD. Добавь его в Environment Variables и сделай Redeploy.' });
-    return false;
+    return null;
   }
-  const got = req.headers['x-app-password'] || '';
-  if (got !== expected) {
-    send(res, 401, { error: 'Неверный пароль' });
-    return false;
+  const got = String(req.headers['x-app-password'] || '').trim();
+  if (got && got === expected) return { role: 'admin', id: null, name: 'Админ' };
+  if (got && normCode(got).length === 8) {
+    try {
+      const rows = await sbRest(`members?code_hash=eq.${hashCode(got)}&active=is.true&select=*`);
+      if (rows[0]) {
+        if (admin) { send(res, 403, { error: 'Это может только админ' }); return null; }
+        return { role: 'member', id: rows[0].id, name: rows[0].name, member: rows[0] };
+      }
+    } catch { /* таблицы members ещё нет — значит, только админ */ }
   }
-  return true;
+  send(res, 401, { error: 'Неверный пароль или код' });
+  return null;
+}
+
+// Чьи записи видит этот человек: участник — свои, админ — свои (без member_id).
+export function ownerFilter(who) {
+  return who.id ? `member_id=eq.${who.id}` : 'member_id=is.null';
+}
+export function owns(who, row) {
+  return (row.member_id ?? null) === (who.id ?? null);
+}
+
+// Лимиты трат участников (админ ограничен только лимитом ключа OpenRouter).
+export async function reserve(who, amount) {
+  if (who.role !== 'member') return true;
+  const ok = await sbRest('rpc/kadr_reserve', { method: 'POST', body: JSON.stringify({ p_member: who.id, p_amount: amount }) });
+  return ok === true;
+}
+export async function addSpent(memberId, delta) {
+  if (!memberId || !delta) return;
+  try {
+    await sbRest('rpc/kadr_add_spent', { method: 'POST', body: JSON.stringify({ p_member: memberId, p_delta: delta }) });
+  } catch { /* не мешаем основному ответу */ }
+}
+export function leftOf(member) {
+  return Math.max(0, Number(member.limit_usd) - Number(member.spent_usd));
 }
 
 function need(name) {
@@ -146,9 +192,9 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v8'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v9'; // менять вместе с APP_VERSION в app.js
 
-async function sbRest(path, init = {}) {
+export async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;
   const r = await fetch(url, {
     ...init,
@@ -168,6 +214,14 @@ export async function dbInsert(row) {
   return rows[0];
 }
 
+// Обновить, только если запись ещё не завершена. Возвращает строку или null (если её уже закрыли).
+export async function dbCloseOnce(id, patch) {
+  const rows = await sbRest(`videos?id=eq.${encodeURIComponent(id)}&status=not.in.(completed,failed,cancelled,expired)`, {
+    method: 'PATCH', body: JSON.stringify(patch),
+  });
+  return rows[0] || null;
+}
+
 export async function dbUpdate(id, patch) {
   const rows = await sbRest(`videos?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
   return rows[0];
@@ -178,8 +232,14 @@ export async function dbGet(id) {
   return rows[0] || null;
 }
 
-export async function dbList(limit = 60) {
-  return sbRest(`videos?select=*&order=created_at.desc&limit=${limit}`);
+export async function dbList(who, limit = 60) {
+  try {
+    return await sbRest(`videos?select=*&${ownerFilter(who)}&order=created_at.desc&limit=${limit}`);
+  } catch (e) {
+    // До миграции 002 колонки member_id нет — тогда админ видит всё.
+    if (who.role === 'admin' && /member_id/.test(e.message)) return sbRest(`videos?select=*&order=created_at.desc&limit=${limit}`);
+    throw e;
+  }
 }
 
 export async function dbDelete(id) {

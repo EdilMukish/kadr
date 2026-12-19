@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v8'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v9'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -71,7 +71,7 @@ async function api(path, opts = {}) {
   });
   let data = {};
   try { data = await r.json(); } catch {}
-  if (r.status === 401) { showLock('Неверный пароль'); throw new Error('Неверный пароль'); }
+  if (r.status === 401) { showLock(data.error || 'Неверный пароль или код'); throw new Error('Неверный пароль'); }
   if (!r.ok) throw new Error(data.error || `Ошибка ${r.status}`);
   return data;
 }
@@ -89,13 +89,28 @@ $('#lockForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   localStorage.setItem('kadr_pw', $('#pw').value.trim());
   try {
-    await loadVideos();
-    $('#lock').hidden = true;
-    $('#app').hidden = false;
-    loadBalance();
+    await enter();
   } catch (err) {
     if (err.message !== 'Неверный пароль') showLock(err.message);
   }
+});
+
+async function enter() {
+  const me = await api('/api/me');
+  state.role = me.role;
+  await loadVideos();
+  $('#peopleBtn').hidden = me.role !== 'admin';
+  $('#lock').hidden = true;
+  $('#app').hidden = false;
+  loadBalance();
+}
+
+$('#logout').addEventListener('click', () => {
+  localStorage.removeItem('kadr_pw');
+  state.timers.forEach((t) => clearTimeout(t));
+  state.timers.clear();
+  $('#pw').value = '';
+  showLock();
 });
 
 // ---------- Режимы и настройки ----------
@@ -278,6 +293,7 @@ $('#genForm').addEventListener('submit', async (e) => {
       state.videos.unshift(video);
       renderGrid();
       watch(video);
+      loadBalance();
       toast('Видео в работе. Обычно это от 1 до 5 минут, длинные дольше.');
       $('.library').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -327,6 +343,7 @@ async function loadBalance() {
     const el = $('#balance');
     if (b.remaining != null) {
       el.innerHTML = `<span>$${Number(b.remaining).toFixed(2)} осталось</span>`;
+      el.title = b.member ? `Твой лимит $${Number(b.limit).toFixed(2)}` : 'Остаток по ключу OpenRouter';
       el.classList.toggle('is-low', b.remaining < 1);
       el.hidden = false;
     } else if (b.usage != null) {
@@ -495,6 +512,97 @@ checkVersion();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 setMode('image');
 if (!pw()) showLock();
-else loadVideos()
-  .then(() => { $('#app').hidden = false; loadBalance(); })
+else enter()
   .catch((err) => { if (err.message !== 'Неверный пароль') showLock(err.message); });
+
+// ---------- Люди (только админ) ----------
+let lastCode = null;
+
+$('#peopleBtn').addEventListener('click', () => { $('#people').hidden = false; $('#codeBox').hidden = true; loadPeople(); });
+$('#peopleClose').addEventListener('click', () => { $('#people').hidden = true; });
+
+function peopleError(msg) {
+  $('#peopleError').textContent = msg || '';
+  $('#peopleError').hidden = !msg;
+}
+
+async function loadPeople() {
+  peopleError();
+  try {
+    const { members } = await api('/api/members');
+    renderPeople(members || []);
+  } catch (err) { peopleError(err.message); }
+}
+
+function renderPeople(list) {
+  $('#peopleList').innerHTML = list.length ? list.map((m) => {
+    const spent = Number(m.spent_usd); const limit = Number(m.limit_usd);
+    const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 100;
+    return `<div class="prow ${m.active ? '' : 'is-off'}" data-id="${m.id}">
+      <div class="prow__top"><span class="prow__name">${esc(m.name)}</span>
+        <span class="prow__money">$${spent.toFixed(2)} из $${limit.toFixed(2)}</span></div>
+      <div class="prow__bar"><i style="width:${pct}%"></i></div>
+      <div class="prow__actions">
+        <button type="button" data-act="plus1">+$1</button>
+        <button type="button" data-act="plus5">+$5</button>
+        <button type="button" data-act="code">Новый код</button>
+        <button type="button" data-act="toggle" class="${m.active ? 'warn' : ''}">${m.active ? 'Отключить' : 'Включить'}</button>
+      </div>
+    </div>`;
+  }).join('') : '<p class="empty">Пока никого. Добавь первого человека выше.</p>';
+  $('#peopleList').dataset.items = JSON.stringify(list);
+}
+
+$('#addForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  peopleError();
+  try {
+    const { member, code } = await api('/api/members', {
+      method: 'POST', body: JSON.stringify({ name: $('#addName').value, limit: $('#addLimit').value }),
+    });
+    $('#addName').value = '';
+    showCode(member.name, code);
+    loadPeople();
+  } catch (err) { peopleError(err.message); }
+});
+
+$('#peopleList').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const row = b.closest('.prow');
+  const list = JSON.parse($('#peopleList').dataset.items || '[]');
+  const m = list.find((x) => x.id === row.dataset.id);
+  if (!m) return;
+  const act = b.dataset.act;
+  const patch = { id: m.id };
+  if (act === 'plus1') patch.limit = Number(m.limit_usd) + 1;
+  if (act === 'plus5') patch.limit = Number(m.limit_usd) + 5;
+  if (act === 'toggle') patch.active = !m.active;
+  if (act === 'code') {
+    if (!confirm(`Сделать новый код для «${m.name}»? Старый перестанет работать.`)) return;
+    patch.newCode = true;
+  }
+  try {
+    const res = await api('/api/members', { method: 'PATCH', body: JSON.stringify(patch) });
+    if (res.code) showCode(m.name, res.code);
+    loadPeople();
+  } catch (err) { peopleError(err.message); }
+});
+
+function showCode(name, code) {
+  lastCode = { name, code };
+  $('#codeFor').textContent = `Код для «${name}»`;
+  $('#codeValue').textContent = code;
+  $('#codeBox').hidden = false;
+}
+
+$('#codeShare').addEventListener('click', async () => {
+  if (!lastCode) return;
+  const text = `Кадр: делаю видео и фото с ИИ.\nСсылка: ${location.origin}\nТвой код для входа: ${lastCode.code}\nНа айфоне: открой ссылку в Safari → Поделиться → На экран «Домой».`;
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); toast('Скопировал текст с кодом'); }
+  } catch (err) {
+    if (err.name !== 'AbortError') { try { await navigator.clipboard.writeText(text); toast('Скопировал текст с кодом'); } catch {} }
+  }
+});

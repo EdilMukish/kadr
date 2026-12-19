@@ -25,7 +25,7 @@
       <div class="mark mark--xl">КАДР<i></i></div>
       <p class="lock__sub">Фото и идеи в видео</p>
       <form id="lockForm" class="lock__form" autocomplete="off">
-        <label class="field-label" for="pw">Пароль приложения</label>
+        <label class="field-label" for="pw">Пароль или код доступа</label>
         <input id="pw" class="input" type="password" inputmode="text" enterkeyhint="go" required>
         <p id="lockError" class="error" hidden></p>
         <button class="btn btn--primary" type="submit"><span>Войти</span></button>
@@ -38,7 +38,11 @@
   <main id="app" class="app" hidden>
     <header class="top">
       <div class="mark">КАДР<i></i></div>
-      <div id="balance" class="balance" hidden></div>
+      <div class="top__right">
+        <div id="balance" class="balance" hidden></div>
+        <button type="button" id="peopleBtn" class="top__btn" hidden>Люди</button>
+        <button type="button" id="logout" class="top__btn top__btn--ghost" aria-label="Выйти">Выйти</button>
+      </div>
     </header>
 
     <nav class="modes" role="tablist">
@@ -126,6 +130,35 @@
         <button type="button" id="again" class="btn"><span>Повторить</span></button>
         <button type="button" id="del" class="btn btn--ghost"><span>Удалить</span></button>
       </div>
+    </div>
+  </div>
+
+  <!-- Люди (только админ) -->
+  <div id="people" class="sheet" hidden>
+    <div class="sheet__inner">
+      <div class="sheet__head">
+        <h2>Люди</h2>
+        <button type="button" id="peopleClose" class="icon-btn" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p class="muted small sheet__lead">Каждый входит по своему коду и видит только свои работы. Всё оплачивается с твоего ключа OpenRouter, поэтому у каждого свой лимит.</p>
+
+      <form id="addForm" class="add" autocomplete="off">
+        <input id="addName" class="input" placeholder="Имя" maxlength="60" required>
+        <div class="add__limit"><span>$</span><input id="addLimit" class="input" type="number" min="0" max="1000" step="0.5" value="2" inputmode="decimal"></div>
+        <button class="btn btn--primary" type="submit"><span>Добавить</span></button>
+      </form>
+
+      <div id="codeBox" class="codebox" hidden>
+        <span class="field-label" id="codeFor"></span>
+        <b id="codeValue"></b>
+        <p class="muted small">Код показывается один раз. Отправь его сейчас.</p>
+        <button type="button" id="codeShare" class="btn btn--primary"><span>Отправить код</span></button>
+      </div>
+
+      <p id="peopleError" class="error" hidden></p>
+      <div id="peopleList" class="plist"></div>
     </div>
   </div>
 

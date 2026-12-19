@@ -1,13 +1,15 @@
 // POST /api/generate — запускает генерацию видео.
 import { randomUUID } from 'node:crypto';
 import {
-  send, checkAuth, readJson, MODELS, ASPECTS,
-  orSubmit, dbInsert, storagePut, withStyle,
+  send, auth, readJson, MODELS, ASPECTS,
+  orSubmit, dbInsert, storagePut, withStyle, reserve, addSpent, leftOf,
 } from './_lib.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Только POST' });
-  if (!checkAuth(req, res)) return;
+  const who = await auth(req, res);
+  if (!who) return;
+  let reserved = 0;
 
   try {
     const body = await readJson(req);
@@ -49,15 +51,25 @@ export default async function handler(req, res) {
       request.aspect_ratio = aspect;
     }
 
+    // Участник платит из своего лимита: резервируем примерную цену заранее.
+    const estimate = Math.round(m.perSec * duration * 100) / 100;
+    if (!(await reserve(who, estimate))) {
+      return send(res, 402, { error: `Не хватает лимита: ролик стоит около $${estimate.toFixed(2)}, осталось $${leftOf(who.member).toFixed(2)}.` });
+    }
+    if (who.role === 'member') reserved = estimate;
+
     const job = await orSubmit(request);
 
     const row = await dbInsert({
       mode, prompt: body.style ? styled.label : prompt, model, duration, aspect: request.aspect_ratio || null,
       image_url: imageUrl, job_id: job.id, status: job.status || 'pending',
+      ...(who.id ? { member_id: who.id, estimate } : {}),
     });
+    reserved = 0;
 
     send(res, 202, { video: row });
   } catch (e) {
+    if (reserved) await addSpent(who.id, -reserved);
     send(res, e.status && e.status < 500 ? e.status : 500, { error: e.message });
   }
 }
