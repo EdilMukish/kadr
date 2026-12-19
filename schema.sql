@@ -1,0 +1,25 @@
+-- Вставь целиком в Supabase → SQL Editor → Run.
+
+create table if not exists public.videos (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  mode        text not null,             -- image | idea
+  prompt      text,
+  model       text,
+  duration    int,
+  aspect      text,
+  image_url   text,
+  job_id      text,
+  status      text not null default 'pending',
+  video_url   text,
+  cost        numeric,
+  error       text
+);
+
+-- Доступ только с сервера (секретный ключ), из браузера напрямую нельзя.
+alter table public.videos enable row level security;
+
+-- Хранилище для фото и готовых видео.
+insert into storage.buckets (id, name, public)
+values ('media', 'media', true)
+on conflict (id) do nothing;

@@ -1,0 +1,6 @@
+{
+  "name": "kadr",
+  "private": true,
+  "type": "module",
+  "description": "Кадр — фото и идеи в видео (OpenRouter + Vercel + Supabase)"
+}
