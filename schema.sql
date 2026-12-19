@@ -19,6 +19,10 @@ create table if not exists public.videos (
 -- Доступ только с сервера (секретный ключ), из браузера напрямую нельзя.
 alter table public.videos enable row level security;
 
+-- Новые проекты Supabase не дают серверной роли доступ к таблице сами.
+grant usage on schema public to service_role;
+grant all on table public.videos to service_role;
+
 -- Хранилище для фото и готовых видео.
 insert into storage.buckets (id, name, public)
 values ('media', 'media', true)
