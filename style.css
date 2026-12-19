@@ -361,6 +361,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 #formError { order: 9; }
 #go { order: 10; }
 .hotkey, .latest { display: none; }
+.hotkey { order: 11; }
+.latest { order: 12; }
 
 /* ================= Перетаскивание фото ================= */
 .dropzone {

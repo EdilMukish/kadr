@@ -75,7 +75,7 @@ if (new URLSearchParams(location.search).has('demo')) {
     { ...sample(3, { prompt: 'Турник во дворе, камера облетает спортсмена · Облёт', mode: 'idea', model: 'alibaba/wan-3.0', duration: 5 }), status: 'in_progress', video_url: null },
     sample(4, { prompt: 'Кофе на подоконнике, утренний свет · Плёнка 35 мм' }),
   ];
-  localStorage.setItem('kadr_pw', 'demo');
+  window.__kadrDemo = true;
   const realFetch = window.fetch.bind(window);
   window.fetch = async (url, opts) => {
     if (typeof url !== 'string' || !url.startsWith('/api/')) return realFetch(url, opts);
@@ -91,7 +91,7 @@ if (new URLSearchParams(location.search).has('demo')) {
 }
 
 // ---------- API ----------
-function pw() { return localStorage.getItem('kadr_pw') || ''; }
+function pw() { return window.__kadrDemo ? 'demo' : (localStorage.getItem('kadr_pw') || ''); }
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {
