@@ -286,3 +286,33 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .prow__actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .prow__actions button { padding: 8px 10px; font-size: 13px; font-weight: 700; background: var(--surface); }
 .prow__actions button.warn { color: var(--danger); }
+
+/* ---------- Помощник ---------- */
+.coach { display: grid; gap: 10px; padding: 12px; background: var(--surface); border-left: 3px solid var(--line); }
+.coach.is-good { border-left-color: var(--lime); }
+.coach__checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.check { font-size: 12px; font-weight: 700; padding: 6px 9px; color: var(--muted); background: var(--bg); transform: skewX(-10deg); }
+.check > span { display: inline-block; transform: skewX(10deg); }
+.check.is-ok { color: var(--ink); background: var(--lime); }
+.coach__warn { margin: 0; font-size: 13px; color: var(--danger); }
+.coach__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.btn--line { min-height: 44px; font-size: 13px; background: var(--bg); border: 1px solid var(--line); justify-content: space-between; padding: 0 12px; }
+.btn--line em, .btn--primary em { font-style: normal; font-size: 12px; opacity: .65; }
+.btn--ghost-muted { background: transparent; color: var(--muted); }
+.coach__result, .coach__script { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.coach__ru { margin: 0; font-weight: 600; }
+.coach__en summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+.coach__en p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.coach__tips { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); display: grid; gap: 4px; }
+.coach__tips:empty { display: none; }
+.coach__rec { margin: 0; font-size: 13px; padding: 8px 10px; background: var(--bg); }
+.coach__rec b { color: var(--lime); }
+.coach__btns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; }
+.row--bare { background: none; padding: 0; }
+.shots { display: grid; gap: 6px; }
+.shot { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 10px; background: var(--bg); }
+.shot__n { font: 800 18px/1 var(--display); color: var(--lime); }
+.shot__t { font-weight: 700; font-size: 14px; }
+.shot__d { font-size: 12px; color: var(--muted); }
+.shot button { padding: 9px 12px; font-size: 13px; font-weight: 700; background: var(--surface-2); }
+.shots__sum { font-size: 13px; color: var(--muted); margin: 2px 0 0; }

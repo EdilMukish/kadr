@@ -77,6 +77,44 @@
 
       <div class="ideas" id="ideas"></div>
 
+      <!-- Помощник по промпту -->
+      <section class="coach" id="coach">
+        <div class="coach__checks" id="checks"></div>
+        <p class="coach__warn" id="warn" hidden></p>
+        <div class="coach__actions">
+          <button type="button" id="improve" class="btn btn--line"><span>Улучшить промпт</span><em>≈ $0.001</em></button>
+          <button type="button" id="scriptOpen" class="btn btn--line"><span>Сценарий по сценам</span></button>
+        </div>
+
+        <div class="coach__result" id="improved" hidden>
+          <span class="field-label">Предложение помощника</span>
+          <p class="coach__ru" id="impRu"></p>
+          <details class="coach__en"><summary>Текст для модели (английский)</summary><p id="impEn"></p></details>
+          <ul class="coach__tips" id="impTips"></ul>
+          <p class="coach__rec" id="impRec"></p>
+          <div class="coach__btns">
+            <button type="button" id="impApply" class="btn btn--primary"><span>Применить</span></button>
+            <button type="button" id="impClose" class="btn btn--ghost-muted"><span>Скрыть</span></button>
+          </div>
+        </div>
+
+        <div class="coach__script" id="script" hidden>
+          <span class="field-label">Сценарий: идея → короткие сцены</span>
+          <p class="muted small">Каждая сцена — отдельный ролик. Так дешевле переснять одну сцену, а не весь фильм.</p>
+          <div class="row row--bare">
+            <span class="row__label">Всего, сек</span>
+            <div class="seg" id="scriptTotal">
+              <button type="button" data-v="15" class="is-on">15</button>
+              <button type="button" data-v="30">30</button>
+              <button type="button" data-v="45">45</button>
+            </div>
+          </div>
+          <button type="button" id="scriptGo" class="btn btn--primary"><span>Разбить на сцены</span><em>≈ $0.002</em></button>
+          <div id="shots" class="shots"></div>
+          <ul class="coach__tips" id="scriptTips"></ul>
+        </div>
+      </section>
+
       <div class="styles">
         <div class="styles__head"><span class="field-label">Кино-стиль</span><span id="styleName" class="muted small">без стиля</span></div>
         <div class="styles__row" id="styles"></div>

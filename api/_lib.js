@@ -167,6 +167,14 @@ export function orImage(body) {
   });
 }
 
+export function orChat(body) {
+  return orJson('/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 export function orKeyInfo() {
   return orJson('/key');
 }
@@ -192,7 +200,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v9'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v10'; // менять вместе с APP_VERSION в app.js
 
 export async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;

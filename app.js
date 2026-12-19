@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v9'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v10'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -182,6 +182,7 @@ document.querySelectorAll('.seg').forEach((seg) => {
 });
 
 function updateCost() {
+  analyze();
   const c = state.mode === 'photo'
     ? PHOTO_MODELS[state.photoModel].price
     : VIDEO_MODELS[state.model].perSec * state.duration;
@@ -213,6 +214,7 @@ $('#ideas').addEventListener('click', (e) => {
   if (!b) return;
   $('#prompt').value = b.textContent;
   $('#prompt').focus();
+  analyze();
 });
 
 // ---------- Фото ----------
@@ -496,25 +498,6 @@ function toast(msg) {
   toastTimer = setTimeout(() => (t.hidden = true), 3200);
 }
 
-// ---------- Старт ----------
-// Если на сервере уже новая версия, а страница старая — перезагружаемся сами.
-async function checkVersion() {
-  try {
-    const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
-    $('#ver').textContent = `Версия ${v.version}${v.commit ? ' · ' + v.commit : ''}`;
-    if (v.version && v.version !== APP_VERSION && !sessionStorage.getItem('kadr_reloaded_' + v.version)) {
-      sessionStorage.setItem('kadr_reloaded_' + v.version, '1');
-      location.reload();
-    }
-  } catch {}
-}
-checkVersion();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
-setMode('image');
-if (!pw()) showLock();
-else enter()
-  .catch((err) => { if (err.message !== 'Неверный пароль') showLock(err.message); });
-
 // ---------- Люди (только админ) ----------
 let lastCode = null;
 
@@ -606,3 +589,175 @@ $('#codeShare').addEventListener('click', async () => {
     if (err.name !== 'AbortError') { try { await navigator.clipboard.writeText(text); toast('Скопировал текст с кодом'); } catch {} }
   }
 });
+
+// ---------- Помощник: бесплатные подсказки прямо при наборе ----------
+// В JS \b не понимает кириллицу, поэтому границы слов задаём сами.
+const W = (src) => new RegExp(src.replace(/\\b/g, '').replace(/<</g, '(?<![\\p{L}])').replace(/>>/g, '(?![\\p{L}])'), 'iu');
+const RX = {
+  act: W('[а-яё]{2,}(ет|ит|ут|ют|ат|ят|ется|ится|ются|утся|ёт)>>|<<\\w+ing>>|<<(runs?|walks?|jumps?|flies|moves?|turns?|smiles?|spins?|falls?)>>'),
+  where: W('<<(в|во|на|среди|над|под|у|возле|около|in|on|at|inside|above|over)\\s+\\p{L}{3,}|горы|горах|город|улиц|лес|море|пляж|студи|парк|mountain|city|street|forest|beach|studio|park'),
+  cam: W('камер|дрон|наезд|облёт|облет|крупн|общий план|средний план|ракурс|панорам|следом|сверху|снизу|camera|drone|close-?up|wide shot|dolly|orbit|tracking|<<pan>>|zoom|<<pov>>|handheld|aerial'),
+  light: W('свет|закат|рассвет|золот|неон|ноч|солн|тен[ьи]|туман|утр|вечер|сумер|light|sunset|sunrise|golden|neon|night|<<sun|shadow|<<fog|backlit|dusk|dawn'),
+  steps: W('<<(потом|затем|после этого|then|after that|next)>>'),
+  text: W('надпис|<<текст|логотип|<<text>>|<<logo>>'),
+};
+const CHECKS = [
+  { id: 'who', label: 'Кто/что', test: (t) => t.split(/\s+/).filter(Boolean).length >= 3 },
+  { id: 'act', label: 'Действие', test: (t) => RX.act.test(t) },
+  { id: 'where', label: 'Место', test: (t) => RX.where.test(t) },
+  { id: 'cam', label: 'Камера', test: (t, s) => ['drone', 'pushin', 'orbit', 'handheld'].includes(s) || RX.cam.test(t) },
+  { id: 'light', label: 'Свет', test: (t, s) => ['golden', 'noir', 'film', 'epic'].includes(s) || RX.light.test(t) },
+];
+
+function analyze() {
+  if (!$('#checks')) return;
+  const t = $('#prompt').value.trim();
+  const photo = state.mode === 'photo';
+  const list = CHECKS.filter((c) => !(state.mode === 'image' && c.id === 'where'));
+  const res = list.map((c) => ({ ...c, ok: !!t && c.test(t, state.style) }));
+  $('#checks').innerHTML = res.map((c) => `<span class="check ${c.ok ? 'is-ok' : ''}"><span>${c.ok ? '✓ ' : ''}${c.label}</span></span>`).join('');
+  const words = t ? t.split(/\s+/).length : 0;
+  const steps = (t.match(new RegExp(RX.steps.source, 'giu')) || []).length;
+  let warn = '';
+  if (!t) warn = '';
+  else if (words < 5) warn = 'Слишком коротко: модель додумает сама, и часто приходится переделывать. Добавь детали.';
+  else if (words > 90) warn = 'Длинно: после 60–70 слов модели теряют детали. Оставь главное.';
+  else if (!photo && steps >= 1 && state.duration <= 5) warn = 'Для 5 секунд хватит одного действия. Убери «потом» или возьми 10 сек. Несколько сцен лучше разбить кнопкой «Сценарий».';
+  else if (!photo && steps >= 2) warn = 'Несколько сцен в одном ролике модели путают. Разбей на сцены — переснять одну дешевле.';
+  else if (RX.text.test(t)) warn = 'Надписи модели часто искажают. Добавь текст потом при монтаже.';
+  $('#warn').textContent = warn;
+  $('#warn').hidden = !warn;
+  $('#coach').classList.toggle('is-good', !!t && !warn && res.every((c) => c.ok));
+}
+$('#prompt').addEventListener('input', analyze);
+
+// ---------- Помощник: «Улучшить промпт» ----------
+let suggestion = null;
+const ALL_MODELS = { ...VIDEO_MODELS, ...PHOTO_MODELS };
+
+$('#improve').addEventListener('click', async () => {
+  const text = $('#prompt').value.trim();
+  if (!text) { showError('Сначала напиши пару слов: кто, что делает, где.'); return; }
+  hideError();
+  const b = $('#improve');
+  b.disabled = true; b.querySelector('span').textContent = 'Думаю…';
+  try {
+    const photo = state.mode === 'photo';
+    const r = await api('/api/assist', {
+      method: 'POST',
+      body: JSON.stringify({
+        task: 'improve', text, mode: state.mode, kind: photo ? 'photo' : 'video',
+        model: photo ? state.photoModel : state.model, duration: photo ? null : state.duration, style: state.style,
+      }),
+    });
+    suggestion = r;
+    $('#impRu').textContent = r.prompt_ru || '';
+    $('#impEn').textContent = r.prompt_en || '';
+    $('#impTips').innerHTML = (r.tips || []).map((x) => `<li>${esc(x)}</li>`).join('');
+    const m = ALL_MODELS[r.model];
+    let rec = '';
+    if (m && !photo) {
+      const d = nearestLength(r.model, r.duration);
+      rec = `Совет: <b>${m.name} · ${d} сек · ≈ $${(m.perSec * d).toFixed(2)}</b>`;
+    } else if (m && photo) rec = `Совет: <b>${m.name} · ≈ $${m.price.toFixed(2)}</b>`;
+    if (r.why) rec += `<br>${esc(r.why)}`;
+    if (r.cost != null) rec += `<br><span class="muted">Помощник стоил $${Number(r.cost).toFixed(4)}</span>`;
+    $('#impRec').innerHTML = rec;
+    $('#impRec').hidden = !rec;
+    $('#improved').hidden = false;
+    $('#script').hidden = true;
+    loadBalance();
+  } catch (err) { showError(err.message); }
+  finally { b.disabled = false; b.querySelector('span').textContent = 'Улучшить промпт'; }
+});
+
+function nearestLength(modelId, d) {
+  const list = VIDEO_MODELS[modelId]?.lengths || [5];
+  const want = Number(d) || 5;
+  return list.reduce((a, x) => (Math.abs(x - want) < Math.abs(a - want) ? x : a), list[0]);
+}
+
+$('#impApply').addEventListener('click', () => {
+  if (!suggestion) return;
+  $('#prompt').value = suggestion.prompt_en || suggestion.prompt_ru || $('#prompt').value;
+  const photo = state.mode === 'photo';
+  if (photo && PHOTO_MODELS[suggestion.model]) state.photoModel = suggestion.model;
+  if (!photo && VIDEO_MODELS[suggestion.model]) {
+    state.model = suggestion.model;
+    state.duration = nearestLength(suggestion.model, suggestion.duration);
+  }
+  renderSettings();
+  $('#improved').hidden = true;
+  toast('Промпт и настройки подставил');
+});
+$('#impClose').addEventListener('click', () => { $('#improved').hidden = true; });
+
+// ---------- Помощник: сценарий по сценам ----------
+let scriptTotal = 15;
+$('#scriptOpen').addEventListener('click', () => {
+  $('#script').hidden = !$('#script').hidden;
+  $('#improved').hidden = true;
+});
+$('#scriptTotal').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  scriptTotal = Number(b.dataset.v);
+  $('#scriptTotal').querySelectorAll('button').forEach((x) => x.classList.toggle('is-on', x === b));
+});
+
+let shots = [];
+$('#scriptGo').addEventListener('click', async () => {
+  const text = $('#prompt').value.trim();
+  if (!text) { showError('Напиши идею в поле выше, а я разобью её на сцены.'); return; }
+  hideError();
+  const b = $('#scriptGo');
+  b.disabled = true; b.querySelector('span').textContent = 'Пишу сценарий…';
+  try {
+    const r = await api('/api/assist', { method: 'POST', body: JSON.stringify({ task: 'script', text, total: scriptTotal }) });
+    shots = (r.shots || []).slice(0, 9);
+    const m = VIDEO_MODELS[state.model];
+    const total = shots.reduce((a, s) => a + nearestLength(state.model, s.duration), 0);
+    $('#shots').innerHTML = shots.map((s, i) => `<div class="shot">
+        <span class="shot__n">${i + 1}</span>
+        <div><div class="shot__t">${esc(s.title || 'Сцена')}</div><div class="shot__d">${nearestLength(state.model, s.duration)} сек · ${esc(s.prompt_ru || '')}</div></div>
+        <button type="button" data-i="${i}">Взять</button>
+      </div>`).join('')
+      + (shots.length ? `<p class="shots__sum">Все сцены на ${m.name}: ${total} сек ≈ $${(m.perSec * total).toFixed(2)}${r.cost != null ? ` · сценарий стоил $${Number(r.cost).toFixed(4)}` : ''}</p>` : '');
+    $('#scriptTips').innerHTML = (r.tips || []).map((x) => `<li>${esc(x)}</li>`).join('');
+    loadBalance();
+  } catch (err) { showError(err.message); }
+  finally { b.disabled = false; b.querySelector('span').textContent = 'Разбить на сцены'; }
+});
+
+$('#shots').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-i]');
+  if (!b) return;
+  const s = shots[Number(b.dataset.i)];
+  if (!s) return;
+  if (state.mode === 'photo') setMode('idea');
+  $('#prompt').value = s.prompt_en || s.prompt_ru || '';
+  state.duration = nearestLength(state.model, s.duration);
+  renderSettings();
+  b.textContent = 'Взято';
+  toast(`Сцена ${Number(b.dataset.i) + 1} в поле. Жми «Создать видео».`);
+  $('#prompt').scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+// ---------- Старт ----------
+// Если на сервере уже новая версия, а страница старая — перезагружаемся сами.
+async function checkVersion() {
+  try {
+    const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
+    $('#ver').textContent = `Версия ${v.version}${v.commit ? ' · ' + v.commit : ''}`;
+    if (v.version && v.version !== APP_VERSION && !sessionStorage.getItem('kadr_reloaded_' + v.version)) {
+      sessionStorage.setItem('kadr_reloaded_' + v.version, '1');
+      location.reload();
+    }
+  } catch {}
+}
+checkVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+setMode('image');
+if (!pw()) showLock();
+else enter()
+  .catch((err) => { if (err.message !== 'Неверный пароль') showLock(err.message); });

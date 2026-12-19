@@ -8,6 +8,9 @@
     },
     "api/image.js": {
       "maxDuration": 120
+    },
+    "api/assist.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
