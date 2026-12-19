@@ -1,9 +1,30 @@
 {
   "functions": {
-    "api/status.js": { "maxDuration": 60 },
-    "api/generate.js": { "maxDuration": 30 }
+    "api/status.js": {
+      "maxDuration": 60
+    },
+    "api/generate.js": {
+      "maxDuration": 30
+    }
   },
   "headers": [
-    { "source": "/(.*)", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ]
+    },
+    {
+      "source": "/(|index.html|app.js|style.css|manifest.webmanifest)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
   ]
 }

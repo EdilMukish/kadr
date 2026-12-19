@@ -1,5 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
+const APP_VERSION = 'v6'; // менять вместе с VERSION в api/_lib.js
 const PRICE = { 'alibaba/wan-3.0': 0.06, 'alibaba/happywan': 0.08, 'meta/muse-video-2': 0.08 }; // $ за секунду, примерно
 const MODEL_NAME = { 'alibaba/wan-3.0': 'Wan 3.0', 'alibaba/happywan': 'HappyWan', 'meta/muse-video-2': 'Muse Video 2' };
 const IDEAS = [
@@ -349,9 +350,19 @@ function toast(msg) {
 }
 
 // ---------- Старт ----------
-fetch('/api/version', { cache: 'no-store' }).then((r) => r.json())
-  .then((v) => { $('#ver').textContent = `Версия ${v.version}${v.commit ? ' · ' + v.commit : ''}`; })
-  .catch(() => {});
+// Если на сервере уже новая версия, а страница старая — перезагружаемся сами.
+async function checkVersion() {
+  try {
+    const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
+    $('#ver').textContent = `Версия ${v.version}${v.commit ? ' · ' + v.commit : ''}`;
+    if (v.version && v.version !== APP_VERSION && !sessionStorage.getItem('kadr_reloaded_' + v.version)) {
+      sessionStorage.setItem('kadr_reloaded_' + v.version, '1');
+      location.reload();
+    }
+  } catch {}
+}
+checkVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 setMode('image');
 updateCost();
 if (!pw()) showLock();
