@@ -105,13 +105,20 @@ function sbUrl() {
   }
 }
 
+export const VERSION = 'v3';
+
 async function sbRest(path, init = {}) {
-  const r = await fetch(`${sbUrl()}/rest/v1/${path}`, {
+  const url = `${sbUrl()}/rest/v1/${path}`;
+  const r = await fetch(url, {
     ...init,
     headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation', ...init.headers }),
   });
   const text = await r.text();
-  if (!r.ok) throw new Error(`Supabase: ${text || r.status}`);
+  if (!r.ok) {
+    // Показываем адрес без ключей, чтобы было видно, куда ушёл запрос.
+    const u = new URL(url);
+    throw new Error(`Supabase ${r.status} (${VERSION}, ${u.host}${u.pathname}): ${text || ''}`);
+  }
   return text ? JSON.parse(text) : null;
 }
 
