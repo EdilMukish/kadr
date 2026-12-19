@@ -65,25 +65,37 @@ export function newCode() {
   return `${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
-export async function auth(req, res, { admin = false } = {}) {
-  const expected = (process.env.APP_PASSWORD || process.env.app_password || '').trim();
-  if (!expected) {
-    send(res, 500, { error: 'В Vercel не задан APP_PASSWORD. Добавь его в Environment Variables и сделай Redeploy.' });
-    return null;
-  }
-  const got = String(req.headers['x-app-password'] || '').trim();
-  if (got && got === expected) return { role: 'admin', id: null, name: 'Админ' };
+export function adminPassword() {
+  return (process.env.APP_PASSWORD || process.env.app_password || '').trim();
+}
+
+// Кто это по паролю или коду: { role: 'admin' } или { role: 'member', ... } или null.
+export async function resolveWho(secret) {
+  const expected = adminPassword();
+  const got = String(secret || '').trim();
+  if (expected && got && got === expected) return { role: 'admin', id: null, name: 'Админ' };
   if (got && normCode(got).length === 8) {
     try {
       const rows = await sbRest(`members?code_hash=eq.${hashCode(got)}&active=is.true&select=*`);
-      if (rows[0]) {
-        if (admin) { send(res, 403, { error: 'Это может только админ' }); return null; }
-        return { role: 'member', id: rows[0].id, name: rows[0].name, member: rows[0] };
-      }
+      if (rows[0]) return { role: 'member', id: rows[0].id, name: rows[0].name, member: rows[0] };
     } catch { /* таблицы members ещё нет — значит, только админ */ }
   }
-  send(res, 401, { error: 'Неверный пароль или код' });
   return null;
+}
+
+export async function auth(req, res, { admin = false } = {}) {
+  if (!adminPassword()) {
+    send(res, 500, { error: 'В Vercel не задан APP_PASSWORD. Добавь его в Environment Variables и сделай Redeploy.' });
+    return null;
+  }
+  const who = await resolveWho(req.headers['x-app-password']);
+  if (!who) { send(res, 401, { error: 'Неверный пароль или код' }); return null; }
+  if (admin && who.role !== 'admin') { send(res, 403, { error: 'Это может только админ' }); return null; }
+  return who;
+}
+
+export class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
 }
 
 // Чьи записи видит этот человек: участник — свои, админ — свои (без member_id).
@@ -200,7 +212,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v10'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v11'; // менять вместе с APP_VERSION в app.js
 
 export async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;
