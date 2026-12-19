@@ -27,6 +27,7 @@ function pw() { return localStorage.getItem('kadr_pw') || ''; }
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {
+    cache: 'no-store',
     ...opts,
     headers: { 'Content-Type': 'application/json', 'x-app-password': pw(), ...(opts.headers || {}) },
   });
@@ -341,6 +342,9 @@ function toast(msg) {
 }
 
 // ---------- Старт ----------
+fetch('/api/version', { cache: 'no-store' }).then((r) => r.json())
+  .then((v) => { $('#ver').textContent = `Версия ${v.version}${v.commit ? ' · ' + v.commit : ''}`; })
+  .catch(() => {});
 setMode('image');
 updateCost();
 if (!pw()) showLock();

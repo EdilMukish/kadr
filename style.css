@@ -221,3 +221,5 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.ver { margin-top: 18px; text-align: center; font-size: 12px; }

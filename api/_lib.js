@@ -105,7 +105,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v3';
+export const VERSION = 'v4';
 
 async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;
