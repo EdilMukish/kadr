@@ -1,6 +1,7 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const PRICE = { 'alibaba/wan-3.0': 0.06, 'alibaba/happywan': 0.08 }; // $ за секунду, примерно
+const PRICE = { 'alibaba/wan-3.0': 0.06, 'alibaba/happywan': 0.08, 'meta/muse-video-2': 0.08 }; // $ за секунду, примерно
+const MODEL_NAME = { 'alibaba/wan-3.0': 'Wan 3.0', 'alibaba/happywan': 'HappyWan', 'meta/muse-video-2': 'Muse Video 2' };
 const IDEAS = [
   'Медленный пролёт дрона, золотой час',
   'Камера плавно наезжает на лицо',
@@ -71,7 +72,7 @@ function setMode(mode) {
     b.setAttribute('aria-selected', on);
   });
   $('#photoBlock').hidden = mode !== 'image';
-  $('#aspectRow').hidden = mode !== 'idea';
+  updateAspectRow();
   $('#promptLabel').textContent = mode === 'image' ? 'Что происходит в кадре' : 'Опиши идею';
   $('#prompt').placeholder = mode === 'image'
     ? 'Медленный пролёт дрона, золотой час'
@@ -90,7 +91,13 @@ document.querySelectorAll('.seg').forEach((seg) => {
   });
 });
 
+// Формат нужен для идеи и для Muse (у неё фото — образец, а не первый кадр).
+function updateAspectRow() {
+  $('#aspectRow').hidden = !(state.mode === 'idea' || state.model === 'meta/muse-video-2');
+}
+
 function updateCost() {
+  updateAspectRow();
   const c = PRICE[state.model] * state.duration;
   $('#cost').textContent = `≈ $${c.toFixed(2)}`;
 }
@@ -269,7 +276,7 @@ function openViewer(v) {
   state.open = v;
   $('#player').src = v.video_url;
   $('#vPrompt').textContent = v.prompt || 'Без описания';
-  const model = v.model === 'alibaba/happywan' ? 'HappyWan' : 'Wan 3.0';
+  const model = MODEL_NAME[v.model] || v.model;
   const date = new Date(v.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const cost = v.cost != null ? ` · $${Number(v.cost).toFixed(2)}` : '';
   $('#vMeta').textContent = `${model} · ${v.duration} сек · ${date}${cost}`;

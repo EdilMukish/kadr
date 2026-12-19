@@ -5,6 +5,8 @@ const OR_BASE = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1
 export const MODELS = {
   'alibaba/wan-3.0': { label: 'Wan 3.0', perSec: 0.06 },
   'alibaba/happywan': { label: 'HappyWan', perSec: 0.08 },
+  // Meta Muse Video 2: со звуком, фото идёт как образец (reference), а не первый кадр.
+  'meta/muse-video-2': { label: 'Muse Video 2', perSec: 0.08, imageAs: 'reference' },
 };
 export const DURATIONS = [5, 10];
 export const ASPECTS = ['9:16', '1:1', '16:9'];
@@ -105,7 +107,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v4';
+export const VERSION = 'v5';
 
 async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;

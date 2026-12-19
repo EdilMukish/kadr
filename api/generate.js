@@ -36,7 +36,10 @@ export default async function handler(req, res) {
       duration,
       resolution: '720p',
     };
-    if (imageUrl) {
+    if (imageUrl && MODELS[model].imageAs === 'reference') {
+      request.input_references = [{ type: 'image_url', image_url: { url: imageUrl } }];
+      request.aspect_ratio = aspect;
+    } else if (imageUrl) {
       request.frame_images = [{ type: 'image_url', image_url: { url: imageUrl }, frame_type: 'first_frame' }];
     } else {
       request.aspect_ratio = aspect;
@@ -45,7 +48,7 @@ export default async function handler(req, res) {
     const job = await orSubmit(request);
 
     const row = await dbInsert({
-      mode, prompt, model, duration, aspect: imageUrl ? null : aspect,
+      mode, prompt, model, duration, aspect: request.aspect_ratio || null,
       image_url: imageUrl, job_id: job.id, status: job.status || 'pending',
     });
 
