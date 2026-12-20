@@ -59,13 +59,20 @@
         <button type="button" class="mode" data-mode="photo" aria-pressed="false">
           <span class="mode__num">03 · фото</span><span class="mode__name">Новое фото</span>
         </button>
+        <button type="button" class="mode" data-mode="sheet" aria-pressed="false">
+          <span class="mode__num">04 · фото</span><span class="mode__name">Лист персонажа</span>
+        </button>
       </nav>
-      <div class="styles">
+      <div class="styles" id="stylesBlock">
         <div class="styles__head"><span class="field-label">Кино-стиль</span><span id="styleName" class="muted small">без стиля</span></div>
         <div class="styles__row" id="styles"></div>
       </div>
 
       <div class="settings">
+        <div class="row" id="genderRow" hidden>
+          <span class="row__label">Кто на фото</span>
+          <div class="seg" data-name="gender"></div>
+        </div>
         <div class="row" id="aspectRow" hidden>
           <span class="row__label">Формат</span>
           <div class="seg" data-name="aspect"></div>
@@ -96,6 +103,8 @@
           <button type="button" id="removePhoto" class="tag tag--right">Убрать</button>
         </figure>
       </div>
+
+      <p id="sheetHint" class="muted small" hidden>Получится одно фото 16:9 на сером фоне: ты во весь рост спереди с размытым лицом, со спины и крупно лицо. Лицо и причёска берутся с селфи. Потом этот лист можно ставить фото-образцом в «Новое фото» или первым кадром в «Из фото», чтобы герой не менялся.</p>
 
       <label class="field-label" for="prompt" id="promptLabel">Что происходит в кадре</label>
       <textarea id="prompt" class="input input--area" rows="3"

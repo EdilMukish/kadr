@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v18'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v19'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -18,6 +18,14 @@ const MODEL_NAME = Object.fromEntries(
 );
 const MUSE = VIDEO_MODELS['meta/muse-video-2']; // единственная берёт фото как образец, а не как первый кадр
 const VIDEO_ASPECTS = ['9:16', '1:1', '16:9'];
+// Лист персонажа: всегда 16:9, по умолчанию Nano Banana (лучше держит лицо с фото).
+const SHEET_GENDERS = [['man', 'Мужчина'], ['woman', 'Женщина'], ['person', 'Человек']];
+const SHEET_OUTFITS = [
+  'Чёрный смокинг, белая рубашка, бабочка, чёрные лакированные туфли',
+  'Белый беговой лонгслив, чёрные шорты, белые кроссовки',
+  'Чёрная ветровка, тёмные брюки, ботинки для хайкинга',
+  'Серое пальто, чёрная водолазка, тёмные брюки, челси',
+];
 const PHOTO_ASPECTS = ['9:16', '3:4', '1:1', '16:9'];
 // Кино-стили (тексты для модели — на сервере). photo: false — только для видео.
 const STYLES = [
@@ -58,6 +66,8 @@ const state = {
   model: 'alibaba/wan-3.0',
   photoModel: 'bytedance-seed/seedream-5-5',
   photoAspect: '3:4',
+  sheetModel: 'google/gemini-3.1-flash-image',
+  gender: 'man',
   style: null,
   videos: [],
   open: null,
@@ -189,6 +199,7 @@ const PROMPT = {
   image: ['Что происходит в кадре', 'Медленный пролёт дрона, золотой час'],
   idea: ['Опиши идею', 'Бегун на рассвете в горах Алматы, камера летит следом'],
   photo: ['Что на фото', 'Портрет бегуна на рассвете, горы Алматы на фоне'],
+  sheet: ['Во что одет', 'Чёрный смокинг, белая рубашка, бабочка, чёрные туфли'],
 };
 
 function setMode(mode) {
@@ -199,9 +210,13 @@ function setMode(mode) {
     b.setAttribute('aria-pressed', on);
   });
   const photo = mode === 'photo';
+  const sheet = mode === 'sheet';
   $('#photoBlock').hidden = mode === 'idea';
   $('#photoBlock').classList.toggle('is-compact', photo);
-  $('#pickTitle').textContent = photo ? 'Добавить фото-образец' : 'Выбери фото';
+  $('#pickTitle').textContent = photo ? 'Добавить фото-образец' : sheet ? 'Выбери своё селфи' : 'Выбери фото';
+  $('#stylesBlock').hidden = sheet;
+  $('#coach').hidden = sheet;
+  $('#sheetHint').hidden = !sheet;
   renderIdeas();
   syncField();
   if (photo && state.style && STYLES.find((x) => x.id === state.style)?.photo === false) state.style = null;
@@ -217,7 +232,12 @@ function segHtml(items, current) {
 // Строки настроек зависят от режима и модели.
 function renderSettings() {
   const photo = state.mode === 'photo';
-  if (photo) {
+  $('#genderRow').hidden = state.mode !== 'sheet';
+  if (state.mode === 'sheet') {
+    $('[data-name=model]').innerHTML = segHtml(Object.entries(PHOTO_MODELS).map(([k, m]) => [k, m.short]), state.sheetModel);
+    $('[data-name=gender]').innerHTML = segHtml(SHEET_GENDERS, state.gender);
+    $('#aspectRow').hidden = true;
+  } else if (photo) {
     $('[data-name=model]').innerHTML = segHtml(Object.entries(PHOTO_MODELS).map(([k, m]) => [k, m.short]), state.photoModel);
     $('[data-name=aspect]').innerHTML = segHtml(PHOTO_ASPECTS.map((a) => [a, a]), state.photoAspect);
     $('#aspectRow').hidden = false;
@@ -230,7 +250,7 @@ function renderSettings() {
     if (!m.lengths.includes(state.duration)) state.duration = m.lengths.filter((x) => x <= state.duration).pop() || m.lengths[0];
     $('[data-name=duration]').innerHTML = segHtml(m.lengths.map((x) => [x, String(x)]), state.duration);
   }
-  $('#pickHint').textContent = photo ? 'по желанию' : VIDEO_MODELS[state.model].aspect ? `${MUSE.short} возьмёт его как образец` : 'оно станет первым кадром';
+  $('#pickHint').textContent = photo ? 'по желанию' : state.mode === 'sheet' ? 'лицо и причёска возьмутся с него' : VIDEO_MODELS[state.model].aspect ? `${MUSE.short} возьмёт его как образец` : 'оно станет первым кадром';
   updateCost();
   paintShots();
   saveDraft();
@@ -243,7 +263,9 @@ document.querySelectorAll('.seg').forEach((seg) => {
     const name = seg.dataset.name;
     const v = b.dataset.v;
     const photo = state.mode === 'photo';
-    if (name === 'model') photo ? (state.photoModel = v) : (state.model = v);
+    if (name === 'model' && state.mode === 'sheet') state.sheetModel = v;
+    else if (name === 'gender') state.gender = v;
+    else if (name === 'model') photo ? (state.photoModel = v) : (state.model = v);
     else if (name === 'aspect') photo ? (state.photoAspect = v) : (state.aspect = v);
     else if (name === 'duration') state.duration = Number(v);
     renderSettings();
@@ -252,11 +274,11 @@ document.querySelectorAll('.seg').forEach((seg) => {
 
 function updateCost() {
   analyze();
-  const c = state.mode === 'photo'
-    ? PHOTO_MODELS[state.photoModel].price
+  const c = state.mode === 'sheet' ? PHOTO_MODELS[state.sheetModel].price
+    : state.mode === 'photo' ? PHOTO_MODELS[state.photoModel].price
     : VIDEO_MODELS[state.model].perSec * state.duration;
   $('#cost').textContent = `≈ $${c.toFixed(2)}`;
-  $('#go').querySelector('span').textContent = state.mode === 'photo' ? 'Создать фото' : 'Создать видео';
+  $('#go').querySelector('span').textContent = state.mode === 'sheet' ? 'Создать лист' : state.mode === 'photo' ? 'Создать фото' : 'Создать видео';
 }
 
 // ---------- Кино-стили ----------
@@ -276,7 +298,7 @@ $('#styles').addEventListener('click', (e) => {
 });
 
 function renderIdeas() {
-  const list = state.mode === 'photo' ? PHOTO_IDEAS : IDEAS;
+  const list = state.mode === 'sheet' ? SHEET_OUTFITS : state.mode === 'photo' ? PHOTO_IDEAS : IDEAS;
   $('#ideas').innerHTML = list.map((t) => `<button type="button" class="chip"><span>${t}</span></button>`).join('');
 }
 
@@ -399,17 +421,32 @@ $('#genForm').addEventListener('submit', async (e) => {
   hideError();
   const prompt = promptForModel();
   const photo = state.mode === 'photo';
+  const sheet = state.mode === 'sheet';
+  if (sheet && !state.image && !state.imageUrl) return showError('Сначала выбери своё селфи: лицо возьмётся с него.');
+  if (sheet && !prompt) return showError('Опиши одежду: например, чёрный смокинг и белая рубашка.');
   if (state.mode === 'image' && !state.image && !state.imageUrl) return showError('Сначала выбери фото.');
   if (state.mode !== 'image' && !prompt) return showError(photo ? 'Опиши, что должно быть на фото.' : 'Опиши идею для видео.');
   if (prompt.length > MAX_PROMPT) return showError(tooLong(prompt));
 
-  if (!photo && !(await okPrice(VIDEO_MODELS[state.model].perSec * state.duration, state.duration))) return;
+  if (!photo && !sheet && !(await okPrice(VIDEO_MODELS[state.model].perSec * state.duration, state.duration))) return;
 
   const go = $('#go');
   go.disabled = true;
-  go.querySelector('span').textContent = photo ? 'Рисую… до минуты' : 'Отправляю…';
+  go.querySelector('span').textContent = photo || sheet ? 'Рисую… до минуты' : 'Отправляю…';
   try {
-    if (photo) {
+    if (sheet) {
+      const { video } = await api('/api/image', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'sheet', outfit: prompt, gender: state.gender, model: state.sheetModel,
+          image: state.image, image_url: state.image ? null : state.imageUrl,
+        }),
+      });
+      state.videos.unshift(video);
+      renderGrid();
+      loadBalance();
+      openViewer(video);
+    } else if (photo) {
       const { video } = await api('/api/image', {
         method: 'POST',
         body: JSON.stringify({
@@ -943,7 +980,7 @@ let inStory = false; // что сейчас в поле: история или �
 let scriptRun = 0; // ответ помощника, который пришёл после выхода, не нужен
 
 function syncField() {
-  const want = script.open && state.mode !== 'photo';
+  const want = script.open && state.mode !== 'photo' && state.mode !== 'sheet';
   if (want !== inStory) {
     const text = $('#prompt').value;
     if (inStory) script.story = text;
@@ -958,7 +995,7 @@ function syncField() {
   if (want) $('#improved').hidden = true;
   // Историю целиком не запускаем одним роликом: у каждой сцены своя кнопка «Снять».
   ['#ideas', '#checks', '#improve', '#go', '.hotkey'].forEach((x) => { $(x).hidden = want; });
-  $('#durationRow').hidden = want || state.mode === 'photo';
+  $('#durationRow').hidden = want || state.mode === 'photo' || state.mode === 'sheet';
   $('#coach').classList.toggle('is-story', want);
   $('#scriptOpen').setAttribute('aria-expanded', want);
   const n = script.shots.length;
@@ -1228,14 +1265,14 @@ let draftReady = false; // пока форма не восстановлена, 
 
 function saveDraft() {
   if (!draftReady) return;
-  const { mode, model, duration, aspect, photoModel, photoAspect, style, imageUrl } = state;
+  const { mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, style, imageUrl } = state;
   if (inStory) script.story = $('#prompt').value;
   const one = inStory ? single : { text: $('#prompt').value, modelPrompt: state.modelPrompt };
   const { open, story, total, tips, note } = script;
   const shots = script.shots.map(({ sending, error, ...s }) => s);
   try {
     localStorage.setItem(DRAFT, JSON.stringify({
-      mode, model, duration, aspect, photoModel, photoAspect, style, imageUrl,
+      mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, style, imageUrl,
       prompt: one.text, modelPrompt: one.modelPrompt, script: { open, story, total, shots, tips, note },
     }));
   } catch {}
@@ -1261,6 +1298,8 @@ function restoreDraft() {
   if (VIDEO_MODELS[state.model].lengths.includes(d.duration)) state.duration = d.duration;
   if (VIDEO_ASPECTS.includes(d.aspect)) state.aspect = d.aspect;
   if (PHOTO_MODELS[d.photoModel]) state.photoModel = d.photoModel;
+  if (PHOTO_MODELS[d.sheetModel]) state.sheetModel = d.sheetModel;
+  if (['man', 'woman', 'person'].includes(d.gender)) state.gender = d.gender;
   if (PHOTO_ASPECTS.includes(d.photoAspect)) state.photoAspect = d.photoAspect;
   if (STYLES.some((x) => x.id === d.style)) state.style = d.style;
   if (d.modelPrompt?.ru && d.modelPrompt.ru === d.prompt) setPrompt(d.modelPrompt.ru, d.modelPrompt.en);

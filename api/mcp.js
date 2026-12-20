@@ -6,6 +6,7 @@ import {
 } from './_lib.js';
 import {
   createVideo, createPhoto, refreshStatus, assist, checkPrompt, videoQuote, photoQuote,
+  createSheet, sheetQuote, SHEET_MODEL, SHEET_GENDERS,
 } from './_core.js';
 import { verify, whoFromPayload, origin } from './_oauth.js';
 
@@ -19,6 +20,8 @@ const INSTRUCTIONS = [
   '3) quote_price, покажи цену пользователю и получи его согласие; 4) generate_photo или generate_video с confirm_price_usd, равным цене;',
   '5) для видео — check_video, пока статус не completed (обычно 1–5 минут).',
   'Советуй сначала короткий тест (5 сек), одно действие на ролик, промпт на английском 30–60 слов.',
+  'Чтобы герой не менялся от кадра к кадру, сначала сделай generate_character_sheet по фото человека (лист 16:9: спереди, со спины, крупно лицо),',
+  'потом передавай ссылку на лист в reference_image_url для generate_photo или в first_frame_url для generate_video.',
 ].join(' ');
 
 // ---------- Описание инструментов ----------
@@ -89,7 +92,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['video', 'photo'] },
+        kind: { type: 'string', enum: ['video', 'photo', 'sheet'], description: 'sheet — лист персонажа' },
         model: { type: 'string' },
         duration: { type: 'integer', description: 'Только для видео' },
       },
@@ -112,6 +115,24 @@ const TOOLS = [
         confirm_price_usd: { type: 'number', description: 'Цена из quote_price, с которой согласился пользователь' },
       },
       required: ['prompt', 'confirm_price_usd'],
+    },
+    annotations: paid,
+  },
+  {
+    name: 'generate_character_sheet',
+    title: 'Лист персонажа',
+    description: 'ТРАТИТ ДЕНЬГИ (как одно фото, примерно $0.035–0.08). Сначала quote_price с kind: sheet и согласие пользователя. По фото человека делает один лист 16:9 на сером студийном фоне: слева во весь рост спереди с размытым лицом, в центре со спины, справа крупный план лица. Лицо и причёска берутся с фото, одежда одинаковая на всех трёх. Лист потом служит референсом (reference_image_url) для кадров и первым кадром (first_frame_url) для видео.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        reference_image_url: { type: 'string', description: 'https-ссылка на фото человека (селфи, лицо хорошо видно)' },
+        outfit: { type: 'string', description: 'Одежда и обувь, лучше на английском: например, a black tuxedo, a crisp white shirt, a black bow tie and black patent shoes' },
+        gender: { type: 'string', enum: Object.keys(SHEET_GENDERS), default: 'man', description: 'man — мужчина, woman — женщина, person — без пола' },
+        build: { type: 'string', description: 'Телосложение (по желанию), по умолчанию a lean, athletic build' },
+        model: { type: 'string', enum: Object.keys(IMAGE_MODELS), default: SHEET_MODEL },
+        confirm_price_usd: { type: 'number', description: 'Цена из quote_price, с которой согласился пользователь' },
+      },
+      required: ['reference_image_url', 'outfit', 'confirm_price_usd'],
     },
     annotations: paid,
   },
@@ -183,12 +204,14 @@ async function runTool(who, name, a = {}) {
         photo_models: Object.fromEntries(Object.entries(IMAGE_MODELS).map(([k, m]) => [k, { name: m.label, approx_usd: m.price, resolution: m.resolution }])),
         video_aspects: ASPECTS, photo_aspects: IMAGE_ASPECTS,
         styles: Object.fromEntries(Object.entries(STYLES).map(([k, s]) => [k, { name: s.label, video: !!s.video, photo: !!s.photo }])),
+        character_sheet: { tool: 'generate_character_sheet', default_model: SHEET_MODEL, aspect: '16:9', genders: Object.keys(SHEET_GENDERS), use: 'Лист из 3 ракурсов по фото человека; потом ссылка на него идёт в reference_image_url или first_frame_url, чтобы лицо не менялось' },
         rules: ['Один объект и одно действие на ~5 сек', 'Место, камера, свет, настроение', '30–60 слов, лучше на английском', 'Без надписей в кадре', 'Сначала тест 5 сек на дешёвой модели'],
       });
     case 'check_prompt':
       return json(checkPrompt(a));
     case 'quote_price': {
       if (a.kind === 'photo') { const q = photoQuote(a); return json({ ...q, price_usd: q.price }, `Фото: около ${usd(q.price)}.`); }
+      if (a.kind === 'sheet') { const q = sheetQuote(a); return json({ ...q, price_usd: q.price }, `Лист персонажа (${IMAGE_MODELS[q.model].label}): около ${usd(q.price)}.`); }
       const q = videoQuote(a);
       return json({ ...q, price_usd: q.price }, `Видео ${q.duration} сек: около ${usd(q.price)}.`);
     }
@@ -217,6 +240,15 @@ async function runTool(who, name, a = {}) {
       const v = await createPhoto(who, { prompt: a.prompt, model: q.model, aspect: a.aspect, style: a.style, image_url: a.reference_image_url });
       const r = json(mediaSummary(v), `Фото готово: ${v.video_url}`);
       r.content.push({ type: 'resource_link', uri: v.video_url, name: 'Фото из Кадра', mimeType: 'image/png' });
+      return r;
+    }
+    case 'generate_character_sheet': {
+      const q = sheetQuote(a);
+      const stop = needConfirm(q.price, a.confirm_price_usd);
+      if (stop) return stop;
+      const v = await createSheet(who, { outfit: a.outfit, gender: a.gender, build: a.build, model: q.model, image_url: a.reference_image_url });
+      const r = json(mediaSummary(v), `Лист персонажа готов: ${v.video_url}\nДальше передавай эту ссылку в reference_image_url (фото) или first_frame_url (видео).`);
+      r.content.push({ type: 'resource_link', uri: v.video_url, name: 'Лист персонажа из Кадра', mimeType: 'image/png' });
       return r;
     }
     case 'generate_video': {

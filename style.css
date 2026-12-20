@@ -75,7 +75,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .balance.is-low { background: var(--danger); }
 
 /* ---------- Режимы ---------- */
-.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 16px; }
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 16px; }
 .mode {
   text-align: left; padding: 14px 14px 13px; background: var(--surface);
   border-bottom: 3px solid transparent; transition: background .2s, border-color .2s;

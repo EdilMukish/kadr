@@ -90,16 +90,18 @@ export async function createVideo(who, body) {
   }
 }
 
-export async function createPhoto(who, body) {
+export async function createPhoto(who, body, extra = {}) {
   const prompt = readPrompt(body.prompt);
   if (!prompt) throw new HttpError(400, 'Опиши, что должно быть на фото');
   const { model, price: estimate } = photoQuote(body);
   const aspect = IMAGE_ASPECTS.includes(body.aspect) ? body.aspect : '3:4';
 
-  let reserved = await hold(who, estimate, 'фото');
+  let reserved = await hold(who, estimate, extra.what || 'фото');
   try {
     const refUrl = await imageInput(body);
+    if (extra.needRef && !refUrl) throw new HttpError(400, 'Добавь своё фото: лицо и причёска берутся с него');
     const styled = withStyle(prompt, body.style, 'photo');
+    if (extra.label) styled.label = extra.label;
     const request = { model, prompt: styled.prompt, aspect_ratio: aspect, resolution: IMAGE_MODELS[model].resolution, n: 1 };
     if (refUrl) request.input_references = [{ type: 'image_url', image_url: { url: refUrl } }];
 
@@ -121,6 +123,42 @@ export async function createPhoto(who, body) {
   } finally {
     if (reserved) await addSpent(who.id, -reserved);
   }
+}
+
+// ---------- Лист персонажа ----------
+// Одно фото 16:9: спереди (лицо размыто), со спины, крупный план лица. Лицо и причёска — с фото человека.
+// Потом лист идёт референсом для кадров и первым кадром для видео, чтобы герой не менялся.
+export const SHEET_MODEL = 'google/gemini-3.1-flash-image';
+export const SHEET_GENDERS = { man: 'man', woman: 'woman', person: 'person' };
+const DEFAULT_BUILD = 'a lean, athletic build';
+
+export function sheetQuote(body) {
+  return photoQuote({ model: IMAGE_MODELS[body.model] ? body.model : SHEET_MODEL });
+}
+
+export function sheetPrompt({ outfit, gender, build } = {}) {
+  const who = SHEET_GENDERS[gender] || 'man';
+  const clothes = String(outfit || '').trim().replace(/[.\s]+$/, '').slice(0, 400);
+  const body = String(build || '').trim().replace(/[.\s]+$/, '').slice(0, 120) || DEFAULT_BUILD;
+  return [
+    `The attached reference image is the single source of truth for this ${who}'s face and hair: the same facial structure, brows, eyes, nose, lips, skin tone, any facial hair, and hairline, a full likeness match, and the same hair exactly as styled there.`,
+    'Create a horizontal three-panel photographic character sheet on a plain neutral mid-grey studio backdrop with a soft floor, lit from the front by soft, even, diffused studio light, the same in all three panels, cinematic live-action realism, natural skin texture, subtle grain.',
+    `A ${who} with ${body}. The ${who} wears ${clothes}.`,
+    'Left panel: a full-length front view from head to shoes, standing straight, arms relaxed, empty hands, the face area softly blurred into a smooth skin-tone blur, the hair visible above it.',
+    'Centre panel: a full-length rear view from head to shoes, seen squarely from behind.',
+    'Right panel: a large, tight head-and-shoulders portrait filling the panel, the same face and hair as the attached reference image, calm and neutral, eyes to the camera.',
+    "The right panel holds the sheet's only clear face. The garments, colours and shoes stay identical across all three views.",
+  ].join(' ');
+}
+
+export async function createSheet(who, body) {
+  const outfit = String(body.outfit || '').trim();
+  if (!outfit) throw new HttpError(400, 'Опиши одежду: например, чёрный смокинг и белая рубашка');
+  const { model } = sheetQuote(body);
+  return createPhoto(who, {
+    prompt: sheetPrompt({ outfit, gender: body.gender, build: body.build }),
+    model, aspect: '16:9', image: body.image, image_url: body.image_url,
+  }, { label: `Лист персонажа · ${outfit.slice(0, 200)}`, needRef: true, what: 'лист персонажа' });
 }
 
 export async function refreshStatus(who, id) {

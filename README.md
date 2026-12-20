@@ -48,4 +48,7 @@
 
 ## Коннектор для Claude
 Адрес: `https://kadr-lake.vercel.app/api/mcp`. В Claude: Настройки → Коннекторы → Добавить свой коннектор → вставить адрес → Добавить → Подключить → ввести пароль Кадра или личный код.
-Инструменты: kadr_guide, check_prompt, quote_price, check_video, list_my_media, get_balance (бесплатно); improve_prompt, build_scenario (доли цента); generate_photo, generate_video (платно, только с confirm_price_usd = цене из quote_price).
+Инструменты: kadr_guide, check_prompt, quote_price, check_video, list_my_media, get_balance (бесплатно); improve_prompt, build_scenario (доли цента); generate_photo, generate_character_sheet, generate_video (платно, только с confirm_price_usd = цене из quote_price).
+
+## Лист персонажа
+Режим «04 · Лист персонажа» (и инструмент generate_character_sheet в коннекторе): загружаешь селфи, пишешь одежду, выбираешь «Мужчина / Женщина / Человек». Получается одно фото 16:9 на сером фоне: спереди во весь рост с размытым лицом, со спины и крупно лицо. Лицо и причёска берутся с селфи. Дальше лист ставится фото-образцом для кадров или первым кадром для видео, чтобы герой не менялся. Цена как у одного фото (по умолчанию Nano Banana 2, около $0.08).
