@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v15'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v18'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -16,6 +16,7 @@ const PHOTO_MODELS = {
 const MODEL_NAME = Object.fromEntries(
   [...Object.entries(VIDEO_MODELS), ...Object.entries(PHOTO_MODELS)].map(([k, v]) => [k, v.name]),
 );
+const MUSE = VIDEO_MODELS['meta/muse-video-2']; // единственная берёт фото как образец, а не как первый кадр
 const VIDEO_ASPECTS = ['9:16', '1:1', '16:9'];
 const PHOTO_ASPECTS = ['9:16', '3:4', '1:1', '16:9'];
 // Кино-стили (тексты для модели — на сервере). photo: false — только для видео.
@@ -45,6 +46,7 @@ const IDEAS = [
   'Горы, облака быстро плывут',
 ];
 const BUSY = ['pending', 'in_progress', 'queued'];
+const MAX_PROMPT = 2000; // знаков в описании, то же число в api/_core.js
 
 const state = {
   mode: 'image',
@@ -122,12 +124,13 @@ function failText(v) {
 }
 
 // ---------- Подтверждение (вместо системного confirm) ----------
-function ask({ title, text = '', ok, danger = false }) {
+function ask({ title, text = '', ok, no = 'Отмена', danger = false }) {
   const d = $('#ask');
   $('#askTitle').textContent = title;
   $('#askText').textContent = text;
   $('#askText').hidden = !text;
   $('#askOk').querySelector('span').textContent = ok;
+  $('#askNo').querySelector('span').textContent = no;
   d.classList.toggle('is-danger', danger);
   d.returnValue = '';
   openDialog(d);
@@ -175,6 +178,7 @@ $('#logout').addEventListener('click', () => {
   state.timers.forEach((t) => clearTimeout(t));
   state.timers.clear();
   $('#pw').value = '';
+  forgetDraft();
   showLock();
 });
 
@@ -198,11 +202,8 @@ function setMode(mode) {
   $('#photoBlock').hidden = mode === 'idea';
   $('#photoBlock').classList.toggle('is-compact', photo);
   $('#pickTitle').textContent = photo ? 'Добавить фото-образец' : 'Выбери фото';
-  $('#pickHint').textContent = photo ? 'по желанию' : 'оно станет первым кадром';
-  $('#durationRow').hidden = photo;
-  $('#promptLabel').textContent = PROMPT[mode][0];
-  $('#prompt').placeholder = PROMPT[mode][1];
   renderIdeas();
+  syncField();
   if (photo && state.style && STYLES.find((x) => x.id === state.style)?.photo === false) state.style = null;
   renderStyles();
   renderSettings();
@@ -229,7 +230,10 @@ function renderSettings() {
     if (!m.lengths.includes(state.duration)) state.duration = m.lengths.filter((x) => x <= state.duration).pop() || m.lengths[0];
     $('[data-name=duration]').innerHTML = segHtml(m.lengths.map((x) => [x, String(x)]), state.duration);
   }
+  $('#pickHint').textContent = photo ? 'по желанию' : VIDEO_MODELS[state.model].aspect ? `${MUSE.short} возьмёт его как образец` : 'оно станет первым кадром';
   updateCost();
+  paintShots();
+  saveDraft();
 }
 
 document.querySelectorAll('.seg').forEach((seg) => {
@@ -267,6 +271,8 @@ $('#styles').addEventListener('click', (e) => {
   if (!b) return;
   state.style = b.dataset.id || null;
   renderStyles();
+  analyze();
+  saveDraft();
 });
 
 function renderIdeas() {
@@ -277,7 +283,9 @@ function renderIdeas() {
 $('#ideas').addEventListener('click', (e) => {
   const b = e.target.closest('.chip');
   if (!b) return;
+  const back = b.textContent !== $('#prompt').value && undoText();
   setPrompt(b.textContent);
+  if (back) toast('Поставил идею вместо твоего текста.', back);
   $('#prompt').focus();
 });
 
@@ -290,16 +298,41 @@ $('#file').addEventListener('change', async (e) => {
   if (f) usePhotoFile(f);
 });
 
+$('#removePhoto').addEventListener('click', () => { setPhoto(); $('#pick').focus(); });
+
+// Одно место, где меняется выбранное фото: image — dataURL, imageUrl — уже лежит на сервере, пусто — убрать.
+function setPhoto({ image = null, imageUrl = null } = {}) {
+  state.image = image;
+  state.imageUrl = image ? null : imageUrl;
+  const src = image || imageUrl;
+  if (src) $('#previewImg').src = src;
+  else $('#previewImg').removeAttribute('src');
+  $('#preview').hidden = !src;
+  $('#pick').hidden = !!src;
+  paintShots();
+  savePhotoDraft();
+  saveDraft();
+}
+
+// Фото-образец для «Нового фото». После «Повторить» есть только ссылка, поэтому скачиваем её:
+// нельзя показать образец на экране и отправить запрос без него.
+async function photoSample() {
+  if (state.image || !state.imageUrl) return state.image;
+  try {
+    const r = await fetch(state.imageUrl);
+    if (!r.ok) throw new Error();
+    return await shrink(await r.blob());
+  } catch {
+    throw new Error('Не получилось взять фото-образец. Замени его или убери. Деньги не списаны.');
+  }
+}
+
 // Фото из выбора, перетаскивания или вставки (Cmd+V).
 async function usePhotoFile(f) {
   if (!f || !/^image\//.test(f.type)) return;
   if (state.mode === 'idea') setMode('image');
   try {
-    state.image = await shrink(f);
-    state.imageUrl = null;
-    $('#previewImg').src = state.image;
-    $('#preview').hidden = false;
-    $('#pick').hidden = true;
+    setPhoto({ image: await shrink(f) });
     hideError();
   } catch {
     showError('Не получилось открыть это фото. Попробуй другое.');
@@ -328,25 +361,49 @@ function shrink(file) {
 }
 
 // ---------- Генерация ----------
+// Ролик дороже $1 запускаем только после вопроса: одно случайное нажатие не должно стоить $4.
+async function okPrice(price, duration) {
+  if (price < 1) return true;
+  return ask({
+    title: `Создать видео за $${price.toFixed(2)}?`,
+    text: `${VIDEO_MODELS[state.model].name} · ${duration} сек. Сумма спишется с лимита.`,
+    ok: `Создать за $${price.toFixed(2)}`,
+  });
+}
+
+// Запуск ролика, один и тот же для кнопки «Создать» и для сцены сценария.
+async function sendVideo(prompt, duration) {
+  const { video } = await api('/api/generate', {
+    method: 'POST',
+    body: JSON.stringify({
+      prompt,
+      image: state.mode === 'image' ? state.image : null,
+      image_url: state.mode === 'image' && !state.image ? state.imageUrl : null,
+      aspect: state.aspect,
+      duration,
+      model: state.model,
+      style: state.style,
+    }),
+  });
+  state.videos.unshift(video);
+  renderGrid();
+  watch(video);
+  loadBalance();
+  return video;
+}
+
 $('#genForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (inStory) { if (!script.shots.length) buildScript(); return; } // ⌘ Enter в истории: только разбить на сцены
+  if ($('#go').disabled) return; // ⌘ Enter срабатывает и при заблокированной кнопке: второй раз не платим
   hideError();
   const prompt = promptForModel();
   const photo = state.mode === 'photo';
   if (state.mode === 'image' && !state.image && !state.imageUrl) return showError('Сначала выбери фото.');
   if (state.mode !== 'image' && !prompt) return showError(photo ? 'Опиши, что должно быть на фото.' : 'Опиши идею для видео.');
+  if (prompt.length > MAX_PROMPT) return showError(tooLong(prompt));
 
-  // Ролик дороже $1 запускаем только после вопроса: одно случайное нажатие не должно стоить $4.
-  const price = photo ? PHOTO_MODELS[state.photoModel].price : VIDEO_MODELS[state.model].perSec * state.duration;
-  if (price >= 1) {
-    const m = VIDEO_MODELS[state.model];
-    const yes = await ask({
-      title: `Создать видео за $${price.toFixed(2)}?`,
-      text: `${m.name} · ${state.duration} сек. Сумма спишется с лимита.`,
-      ok: `Создать за $${price.toFixed(2)}`,
-    });
-    if (!yes) return;
-  }
+  if (!photo && !(await okPrice(VIDEO_MODELS[state.model].perSec * state.duration, state.duration))) return;
 
   const go = $('#go');
   go.disabled = true;
@@ -356,7 +413,7 @@ $('#genForm').addEventListener('submit', async (e) => {
       const { video } = await api('/api/image', {
         method: 'POST',
         body: JSON.stringify({
-          prompt, image: state.image, aspect: state.photoAspect, model: state.photoModel, style: state.style,
+          prompt, image: await photoSample(), aspect: state.photoAspect, model: state.photoModel, style: state.style,
         }),
       });
       state.videos.unshift(video);
@@ -364,22 +421,7 @@ $('#genForm').addEventListener('submit', async (e) => {
       loadBalance();
       openViewer(video);
     } else {
-      const { video } = await api('/api/generate', {
-        method: 'POST',
-        body: JSON.stringify({
-          prompt,
-          image: state.mode === 'image' ? state.image : null,
-          image_url: state.mode === 'image' && !state.image ? state.imageUrl : null,
-          aspect: state.aspect,
-          duration: state.duration,
-          model: state.model,
-          style: state.style,
-        }),
-      });
-      state.videos.unshift(video);
-      renderGrid();
-      watch(video);
-      loadBalance();
+      await sendVideo(prompt, state.duration);
       toast('Видео в работе. Обычно это от 1 до 5 минут, длинные дольше.');
       $('.library').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -415,6 +457,7 @@ function replace(video) {
   if (i < 0) return;
   const old = state.videos[i];
   state.videos[i] = video;
+  syncShots();
   if (old.status === video.status && old.video_url === video.video_url) return;
   const el = $('#grid').querySelector(`.card[data-id="${CSS.escape(video.id)}"]`);
   if (el) el.outerHTML = cardHtml(video);
@@ -426,6 +469,7 @@ async function loadVideos() {
   const { videos } = await api('/api/videos');
   state.videos = videos || [];
   renderGrid();
+  syncShots();
   state.videos.forEach(watch);
 }
 
@@ -568,28 +612,35 @@ $('#again').addEventListener('click', async () => {
     setMode('image');
     try {
       const blob = await (await fetch(v.video_url)).blob();
-      state.image = await shrink(blob);
-      state.imageUrl = null;
-      $('#previewImg').src = state.image;
-      $('#preview').hidden = false;
-      $('#pick').hidden = true;
-      setPrompt('');
-      toast('Фото уже в кадре. Опиши движение и выбери стиль.');
+      setPhoto({ image: await shrink(blob) });
+      if (inStory) toast(VIDEO_MODELS[state.model].aspect ? 'Фото героя пойдёт образцом в каждую сцену.' : `Фото героя добавил. Выбери ${MUSE.short}, чтобы оно было образцом для всех сцен.`);
+      else {
+        const back = undoText();
+        setPrompt('');
+        toast('Фото уже в кадре. Опиши движение и выбери стиль.', back);
+      }
     } catch {
       toast('Не получилось взять это фото');
     }
   } else {
+    // Возвращаем всё, из чего сделан ролик: модель, длину, формат, стиль, описание и фото.
+    const { text, style } = splitStyle(v.prompt);
+    if (VIDEO_MODELS[v.model]) state.model = v.model;
+    state.duration = nearestLength(state.model, v.duration);
+    if (VIDEO_ASPECTS.includes(v.aspect)) state.aspect = v.aspect;
+    state.style = style;
+    script.open = false; // повтор — это одна сцена, сценарий остаётся сохранённым
     setMode(v.mode === 'image' ? 'image' : 'idea');
-    setPrompt((v.prompt || '').replace(/ · [^·]+$/, ''));
-    if (v.mode === 'image' && v.image_url) {
-      // То же фото уже лежит на сервере: берём его, выбирать заново не нужно.
-      state.image = null;
-      state.imageUrl = v.image_url;
-      $('#previewImg').src = v.image_url;
-      $('#preview').hidden = false;
-      $('#pick').hidden = true;
-      toast('Фото и описание вернул в поле, можно править.');
-    }
+    const back = text !== $('#prompt').value && undoText();
+    setPrompt(text);
+    // То же фото уже лежит на сервере: берём его, выбирать заново не нужно.
+    if (v.mode === 'image') setPhoto({ imageUrl: v.image_url || null });
+    const changed = [
+      !VIDEO_MODELS[v.model] && 'этой модели больше нет, проверь выбор',
+      v.duration && state.duration !== v.duration && `было ${v.duration} сек, здесь ближайшая длина ${state.duration}`,
+      v.mode === 'image' && !v.image_url && 'фото не сохранилось, выбери заново',
+    ].filter(Boolean);
+    toast(changed.length ? `Вернул в форму, но ${changed.join('; ')}.` : 'Вернул описание и все настройки, можно править.', back);
   }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
@@ -600,11 +651,20 @@ $('#del').addEventListener('click', async () => {
   if (await ask({ title: 'Удалить эту работу?', text: 'Вернуть её не получится.', ok: 'Удалить', danger: true })) { closeViewer(); removeVideo(v); }
 });
 
+// Сервер дописывает к описанию название стиля: «Бегун в горах · Облёт». Разбираем обратно.
+function splitStyle(prompt) {
+  const p = prompt || '';
+  const s = STYLES.find((x) => p.endsWith(` · ${x.label}`));
+  return s ? { text: p.slice(0, -` · ${s.label}`.length), style: s.id } : { text: p, style: null };
+}
+
 async function removeVideo(v) {
   try {
     await api(`/api/videos?id=${v.id}`, { method: 'DELETE' });
     state.videos = state.videos.filter((x) => x.id !== v.id);
     renderGrid();
+    script.shots.forEach((s) => { if (s.videoId === v.id) Object.assign(s, { videoId: null, status: null }); });
+    syncShots();
   } catch (err) { toast(err.message); }
 }
 
@@ -612,12 +672,33 @@ async function removeVideo(v) {
 function showError(msg) { $('#formError').textContent = msg; $('#formError').hidden = false; }
 function hideError() { $('#formError').hidden = true; }
 let toastTimer;
-function toast(msg) {
+function toast(msg, action) {
   const t = $('#toast');
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { t.hidden = true; action.run(); });
+    t.append(b);
+  }
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 3200);
+  toastTimer = setTimeout(() => (t.hidden = true), action ? 8000 : 3200);
+}
+
+// Запоминаем текст перед заменой, чтобы его можно было вернуть одной кнопкой.
+function undoText() {
+  const prev = inStory ? single : { text: $('#prompt').value, modelPrompt: state.modelPrompt };
+  if (!prev.text.trim()) return null;
+  return {
+    label: 'Вернуть текст',
+    run() {
+      if (inStory) single = prev;
+      else { $('#prompt').value = prev.text; state.modelPrompt = prev.modelPrompt; analyze(); }
+      saveDraft();
+    },
+  };
 }
 
 // ---------- Люди (только админ) ----------
@@ -731,31 +812,51 @@ const CHECKS = [
   { id: 'light', label: 'Свет', test: (t, s) => ['golden', 'noir', 'film', 'epic'].includes(s) || RX.light.test(t) },
 ];
 
+function tooLong(t) {
+  const n = (x) => x.toLocaleString('ru-RU');
+  return `В ${inStory ? 'истории' : 'описании'} ${n(t.length)} знаков, помещается ${n(MAX_PROMPT)}. ${inStory ? 'Сократи её: оставь главные события.' : 'Лишнее модель не увидит: оставь одну сцену.'}`;
+}
+const countSteps = (t) => (t.match(new RegExp(RX.steps.source, 'giu')) || []).length;
+
 function analyze() {
   if (!$('#checks')) return;
   const t = $('#prompt').value.trim();
   const photo = state.mode === 'photo';
+  // Кнопка сценария видна и до первого слова, но только там, где начинают с идеи.
+  $('#scriptOpen').hidden = photo || (!t && !inStory && state.mode !== 'idea' && !script.shots.length);
+  if (inStory) {
+    const long = t.length > MAX_PROMPT;
+    $('#warn').textContent = long ? tooLong(t) : '';
+    $('#warn').hidden = !long;
+    $('#coach').classList.remove('is-idle', 'is-good');
+    $('#scriptOpen').classList.remove('is-suggested');
+    return;
+  }
   const list = CHECKS.filter((c) => !(state.mode === 'image' && c.id === 'where'));
   const res = list.map((c) => ({ ...c, ok: !!t && c.test(t, state.style) }));
   $('#checks').innerHTML = res.map((c) => `<span class="check ${c.ok ? 'is-ok' : ''}"><span>${c.ok ? '✓ ' : ''}${c.label}</span></span>`).join('');
   const words = t ? t.split(/\s+/).length : 0;
-  const steps = (t.match(new RegExp(RX.steps.source, 'giu')) || []).length;
+  const steps = countSteps(t);
+  const story = !photo && t.length <= MAX_PROMPT && isStory(t);
   let warn = '';
   if (!t) warn = '';
+  else if (t.length > MAX_PROMPT) warn = tooLong(t);
   else if (words < 5) warn = 'Слишком коротко: модель додумает сама, и часто приходится переделывать. Добавь детали.';
+  else if (story) warn = 'Похоже на историю, а не на одну сцену. Жми «Сценарий»: разобью её на короткие ролики, текст останется.';
   else if (words > 90) warn = 'Длинно: после 60–70 слов модели теряют детали. Оставь главное.';
   else if (!photo && steps >= 1 && state.duration <= 5) warn = 'Для 5 секунд хватит одного действия. Убери «потом» или возьми 10 сек. Несколько сцен лучше разбить кнопкой «Сценарий по сценам».';
-  else if (!photo && steps >= 2) warn = 'Несколько сцен в одном ролике модели путают. Разбей на сцены: одну сцену переснять дешевле.';
   else if (RX.text.test(t)) warn = 'Надписи модели часто искажают. Добавь текст потом при монтаже.';
   $('#warn').textContent = warn;
   $('#warn').hidden = !warn;
   $('#coach').classList.toggle('is-good', !!t && !warn && res.every((c) => c.ok));
   // Пока поле пустое, помощник не занимает место и не отодвигает кнопку «Создать».
-  $('#coach').classList.toggle('is-idle', !t && $('#improved').hidden && $('#script').hidden);
+  $('#coach').classList.toggle('is-idle', !t && $('#improved').hidden);
+  $('#scriptOpen').classList.toggle('is-suggested', story);
 }
 $('#prompt').addEventListener('input', () => {
   if (state.modelPrompt && $('#prompt').value !== state.modelPrompt.ru) state.modelPrompt = null;
   analyze();
+  saveDraft();
 });
 
 // В поле всегда русский текст. Если помощник дал английскую версию для модели, она уходит при создании.
@@ -763,6 +864,7 @@ function setPrompt(ru, en) {
   $('#prompt').value = ru || en || '';
   state.modelPrompt = ru && en ? { ru, en } : null;
   analyze();
+  saveDraft();
 }
 function promptForModel() {
   const v = $('#prompt').value.trim();
@@ -776,6 +878,7 @@ const ALL_MODELS = { ...VIDEO_MODELS, ...PHOTO_MODELS };
 $('#improve').addEventListener('click', async () => {
   const text = $('#prompt').value.trim();
   if (!text) { showError('Сначала напиши пару слов: кто, что делает, где.'); return; }
+  if (text.length > MAX_PROMPT) { showError(tooLong(text)); return; }
   hideError();
   const b = $('#improve');
   b.disabled = true; b.querySelector('span').textContent = 'Думаю…';
@@ -817,6 +920,7 @@ function nearestLength(modelId, d) {
 
 $('#impApply').addEventListener('click', () => {
   if (!suggestion) return;
+  const back = undoText();
   if (suggestion.prompt_ru || suggestion.prompt_en) setPrompt(suggestion.prompt_ru, suggestion.prompt_en);
   const photo = state.mode === 'photo';
   if (photo && PHOTO_MODELS[suggestion.model]) state.photoModel = suggestion.model;
@@ -826,60 +930,249 @@ $('#impApply').addEventListener('click', () => {
   }
   renderSettings();
   $('#improved').hidden = true;
-  toast('Описание и настройки подставил');
+  toast('Описание и настройки подставил', back);
 });
 $('#impClose').addEventListener('click', () => { $('#improved').hidden = true; analyze(); });
 
-// ---------- Помощник: сценарий по сценам ----------
-let scriptTotal = 15;
-$('#scriptOpen').addEventListener('click', () => {
-  $('#script').hidden = !$('#script').hidden;
-  $('#improved').hidden = true;
+// ---------- Сценарий: история и сцены живут отдельно от описания одной сцены ----------
+// Пока сценарий открыт, в поле лежит история, а описание одной сцены ждёт в single. Друг друга они не затирают.
+const script = { open: false, story: '', total: 15, shots: [], tips: [], note: '' };
+const BEATS = ['хук', 'контекст', 'напряжение', 'поворот', 'развязка'];
+let single = { text: '', modelPrompt: null };
+let inStory = false; // что сейчас в поле: история или одна сцена
+let scriptRun = 0; // ответ помощника, который пришёл после выхода, не нужен
+
+function syncField() {
+  const want = script.open && state.mode !== 'photo';
+  if (want !== inStory) {
+    const text = $('#prompt').value;
+    if (inStory) script.story = text;
+    else single = { text, modelPrompt: state.modelPrompt };
+    inStory = want;
+    $('#prompt').value = want ? script.story : single.text;
+    state.modelPrompt = want ? null : single.modelPrompt;
+  }
+  $('#promptLabel').textContent = want ? 'История целиком' : PROMPT[state.mode][0];
+  $('#prompt').placeholder = want ? 'Кто герой, чего он хочет, что мешает и чем всё кончается' : PROMPT[state.mode][1];
+  $('#script').hidden = !want;
+  if (want) $('#improved').hidden = true;
+  // Историю целиком не запускаем одним роликом: у каждой сцены своя кнопка «Снять».
+  ['#ideas', '#checks', '#improve', '#go', '.hotkey'].forEach((x) => { $(x).hidden = want; });
+  $('#durationRow').hidden = want || state.mode === 'photo';
+  $('#coach').classList.toggle('is-story', want);
+  $('#scriptOpen').setAttribute('aria-expanded', want);
+  const n = script.shots.length;
+  $('#scriptOpen').querySelector('span').textContent = want ? 'Закрыть сценарий' : n ? `Сценарий · ${n} ${plural(n, 'сцена', 'сцены', 'сцен')}` : 'Сценарий по сценам';
+  paintShots();
+}
+
+function plural(n, one, few, many) {
+  const d = n % 10; const h = n % 100;
+  return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+}
+
+// История, а не одна сцена: много предложений или несколько «потом».
+function isStory(t) {
+  const words = t.split(/\s+/).filter(Boolean).length;
+  const sentences = t.split(/[.!?…]+(?:\s|$)/).filter((x) => x.trim()).length;
+  return (words > 90 && sentences >= 4) || countSteps(t) >= 2;
+}
+
+$('#scriptOpen').addEventListener('click', async () => {
+  if (inStory) {
+    script.open = false;
+    syncField();
+    // Сцен ещё нет: возвращаем текст в поле, чтобы он не пропал из виду.
+    if (!script.shots.length && !single.text.trim() && script.story.trim()) { setPrompt(script.story); script.story = ''; }
+  } else {
+    const text = $('#prompt').value.trim();
+    let take = !!text && !script.story.trim();
+    if (text && !take && text !== script.story.trim() && isStory(text)) {
+      take = await ask({
+        title: 'Начать новый сценарий?',
+        text: `Уже есть сценарий «${script.story.trim().slice(0, 60)}…». Если начать новый, его сцены пропадут из списка, а готовые ролики останутся в библиотеке.`,
+        ok: 'Начать новый', no: 'Открыть прежний',
+      });
+      if (!take && $('#ask').returnValue !== 'no') return; // закрыли окно, ничего не выбрав
+    }
+    if (take) {
+      Object.assign(script, { story: text, shots: [], tips: [], note: '' });
+      $('#prompt').value = '';
+      state.modelPrompt = null;
+      renderScript();
+    }
+    script.open = true;
+    syncField();
+  }
+  scriptError();
+  hideError();
   analyze();
+  saveDraft();
 });
+
 $('#scriptTotal').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  scriptTotal = Number(b.dataset.v);
-  $('#scriptTotal').querySelectorAll('button').forEach((x) => { x.classList.toggle('is-on', x === b); x.setAttribute('aria-pressed', x === b); });
+  script.total = Number(b.dataset.v);
+  paintTotal();
+  saveDraft();
 });
+function paintTotal() {
+  $('#scriptTotal').querySelectorAll('button').forEach((x) => {
+    const on = Number(x.dataset.v) === script.total;
+    x.classList.toggle('is-on', on);
+    x.setAttribute('aria-pressed', on);
+  });
+}
 
-let shots = [];
-$('#scriptGo').addEventListener('click', async () => {
-  const text = $('#prompt').value.trim();
-  if (!text) { showError('Напиши идею в поле выше, а я разобью её на сцены.'); return; }
-  hideError();
+function scriptError(msg) {
+  $('#scriptError').textContent = msg || '';
+  $('#scriptError').hidden = !msg;
+}
+
+async function buildScript() {
   const b = $('#scriptGo');
+  if (b.disabled) return;
+  const text = $('#prompt').value.trim();
+  if (!text) { scriptError('Напиши историю в поле выше, а я разобью её на сцены.'); return; }
+  if (text.length > MAX_PROMPT) { scriptError(tooLong(text)); return; }
+  scriptError();
+  const touched = script.shots.some((s) => s.videoId || s.sending || s.text !== s.ru);
+  if (touched && !(await ask({ title: 'Разбить историю заново?', text: 'Сцены ниже заменятся новыми. Готовые ролики останутся в библиотеке.', ok: 'Разбить заново' }))) return;
+  const run = ++scriptRun;
   b.disabled = true; b.querySelector('span').textContent = 'Пишу сценарий…';
   try {
-    const r = await api('/api/assist', { method: 'POST', body: JSON.stringify({ task: 'script', text, total: scriptTotal }) });
-    shots = (r.shots || []).slice(0, 9);
-    const m = VIDEO_MODELS[state.model];
-    const total = shots.reduce((a, s) => a + nearestLength(state.model, s.duration), 0);
-    $('#shots').innerHTML = shots.map((s, i) => `<div class="shot">
-        <span class="shot__n">${i + 1}</span>
-        <div><div class="shot__t">${esc(s.title || 'Сцена')}</div><div class="shot__d">${nearestLength(state.model, s.duration)} сек · ${esc(s.prompt_ru || '')}</div></div>
-        <button type="button" data-i="${i}">Взять</button>
-      </div>`).join('')
-      + (shots.length ? `<p class="shots__sum">Все сцены на ${m.name}: ${total} сек ≈ $${(m.perSec * total).toFixed(2)}${r.free ? ' · сценарий бесплатно' : r.cost != null ? ` · сценарий стоил $${Number(r.cost).toFixed(4)}` : ''}</p>` : '');
-    $('#scriptTips').innerHTML = (r.tips || []).map((x) => `<li>${esc(x)}</li>`).join('');
+    const r = await api('/api/assist', { method: 'POST', body: JSON.stringify({ task: 'script', text, total: script.total }) });
+    if (run !== scriptRun) return;
+    const shots = (r.shots || []).slice(0, 9).map((s) => {
+      const ru = String(s.prompt_ru || s.prompt_en || '').trim();
+      return {
+        title: String(s.title || 'Сцена'), beat: BEATS.find((x) => x === String(s.beat || '').toLowerCase()) || '',
+        ru, en: String(s.prompt_en || ''), text: ru, duration: Number(s.duration) || 5, videoId: null, status: null,
+      };
+    }).filter((s) => s.ru);
+    if (!shots.length) throw new Error('Помощник не вернул сцен. Попробуй ещё раз или допиши историю.');
+    script.shots = shots;
+    script.tips = (r.tips || []).map(String);
+    script.note = r.free ? 'сценарий бесплатно' : r.cost != null ? `сценарий стоил $${Number(r.cost).toFixed(4)}` : '';
+    renderScript();
+    saveDraft();
     loadBalance();
-  } catch (err) { showError(err.message); }
-  finally { b.disabled = false; b.querySelector('span').textContent = 'Разбить на сцены'; }
-});
+  } catch (err) { if (run === scriptRun) scriptError(err.message); }
+  finally { b.disabled = false; paintShots(); }
+}
+$('#scriptGo').addEventListener('click', buildScript);
+
+const shotLen = (s) => nearestLength(state.model, s.duration);
+const shotPrice = (s) => VIDEO_MODELS[state.model].perSec * shotLen(s);
+const shotVideo = (s) => (s.videoId ? state.videos.find((x) => x.id === s.videoId) : null);
+// Русский текст не меняли — модели уходит английский, он подробнее. Изменили — уходит то, что написал автор.
+const shotPrompt = (s) => (s.en && s.text.trim() === s.ru ? s.en : s.text.trim());
+
+// Карточки рисуем один раз, дальше обновляем только статус и кнопки: иначе сбился бы курсор в тексте сцены.
+function renderScript() {
+  paintTotal();
+  $('#shots').innerHTML = script.shots.map((s, i) => `<div class="shot" data-i="${i}">
+      <div class="shot__head"><span class="shot__n">${i + 1}</span><span class="shot__t">${esc(s.title)}</span>${s.beat ? `<span class="shot__beat">${s.beat}</span>` : ''}<span class="shot__state"></span></div>
+      <textarea class="input shot__text" rows="2" aria-label="Сцена ${i + 1}: описание">${esc(s.text)}</textarea>
+      <p class="error shot__err" role="alert" hidden></p>
+      <div class="shot__foot"><span class="shot__len muted small"></span>
+        <button type="button" class="btn btn--small shot__open" data-act="open"><span>Смотреть</span></button>
+        <button type="button" class="btn btn--small shot__go" data-act="shoot"><span></span><em></em></button></div>
+    </div>`).join('');
+  $('#scriptTips').innerHTML = script.tips.map((x) => `<li>${esc(x)}</li>`).join('');
+  paintShots();
+}
+
+function paintShots() {
+  const m = VIDEO_MODELS[state.model];
+  document.querySelectorAll('#shots .shot').forEach((el, i) => {
+    const s = script.shots[i];
+    if (!s) return;
+    const v = shotVideo(s);
+    const busy = s.sending || BUSY.includes(s.status);
+    const done = s.status === 'completed';
+    const failed = !!s.status && !busy && !done;
+    const q = (x) => el.querySelector(x);
+    const st = q('.shot__state');
+    st.textContent = s.sending ? 'Отправляю' : busy ? 'Генерирую' : done ? 'Снята' : failed ? 'Не вышло' : 'Не снята';
+    st.className = `shot__state ${busy ? 'is-busy' : done ? 'is-done' : failed ? 'is-failed' : ''}`;
+    q('.shot__len').textContent = `${shotLen(s)} сек`;
+    q('.shot__open').hidden = !(done && v?.video_url);
+    const go = q('.shot__go');
+    go.disabled = busy;
+    go.classList.toggle('btn--primary', !done);
+    go.querySelector('span').textContent = busy ? 'Снимаю…' : done ? 'Переснять' : failed ? 'Ещё раз' : 'Снять';
+    go.querySelector('em').textContent = busy ? '' : `≈ $${shotPrice(s).toFixed(2)}`;
+    const err = s.error || (failed && v ? failText(v) : '');
+    q('.shot__err').textContent = err;
+    q('.shot__err').hidden = !err;
+  });
+
+  const n = script.shots.length;
+  const made = script.shots.filter((s) => s.status === 'completed').length;
+  const left = script.shots.filter((s) => s.status !== 'completed' && !BUSY.includes(s.status));
+  const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
+  $('#shotsSum').hidden = !n;
+  $('#shotsSum').textContent = n
+    ? [`Снято ${made} из ${n}`, `всего ${sum(script.shots, shotLen)} сек`,
+      left.length ? `осталось снять ≈ $${sum(left, shotPrice).toFixed(2)} на ${m.name}` : '', script.note].filter(Boolean).join(' · ')
+    : '';
+  const go = $('#scriptGo');
+  if (!go.disabled) go.querySelector('span').textContent = n ? 'Разбить заново' : 'Разбить на сцены';
+  go.classList.toggle('btn--primary', !n);
+
+  // Как удержать одно лицо во всех сценах: зависит от того, есть ли фото и как его берёт модель.
+  const photo = state.mode === 'image' && (state.image || state.imageUrl);
+  $('#heroHint').hidden = !n;
+  $('#heroHint').textContent = photo
+    ? m.aspect ? `Фото идёт в каждую сцену как образец героя.` : `Каждая сцена начнётся с этого фото. Чтобы оно было образцом героя, выбери ${MUSE.short}.`
+    : `Чтобы герой не менялся от сцены к сцене: сделай его в «Новом фото», открой, нажми «Оживить» и выбери ${MUSE.short}.`;
+}
+
+// Статусы сцен берём из библиотеки: ролик готов, не вышел или удалён.
+function syncShots() {
+  script.shots.forEach((s) => {
+    const v = shotVideo(s);
+    if (v) s.status = v.status;
+    else if (BUSY.includes(s.status)) Object.assign(s, { videoId: null, status: null });
+  });
+  paintShots();
+  saveDraft();
+}
+
+async function shoot(i) {
+  const s = script.shots[i];
+  if (!s || s.sending || BUSY.includes(s.status)) return;
+  const prompt = shotPrompt(s);
+  s.error = !prompt ? 'Опиши, что происходит в сцене.'
+    : prompt.length > MAX_PROMPT ? tooLong(prompt)
+      : state.mode === 'image' && !state.image && !state.imageUrl ? 'Выбери фото героя выше или переключись на «Из идеи».' : '';
+  if (s.error) { paintShots(); return; }
+  s.sending = true;
+  paintShots();
+  try {
+    if (!(await okPrice(shotPrice(s), shotLen(s)))) return;
+    const video = await sendVideo(prompt, shotLen(s));
+    Object.assign(s, { videoId: video.id, status: video.status });
+    toast(`Сцена ${i + 1} в работе. Можно снимать следующую.`);
+  } catch (err) { s.error = err.message; }
+  finally { s.sending = false; paintShots(); saveDraft(); }
+}
 
 $('#shots').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-i]');
+  const b = e.target.closest('button[data-act]');
   if (!b) return;
-  const s = shots[Number(b.dataset.i)];
+  const i = Number(b.closest('.shot').dataset.i);
+  if (b.dataset.act === 'shoot') shoot(i);
+  else { const v = shotVideo(script.shots[i]); if (v) openViewer(v); }
+});
+$('#shots').addEventListener('input', (e) => {
+  const s = script.shots[Number(e.target.closest('.shot')?.dataset.i)];
   if (!s) return;
-  if (state.mode === 'photo') setMode('idea');
-  setPrompt(s.prompt_ru, s.prompt_en);
-  state.duration = nearestLength(state.model, s.duration);
-  renderSettings();
-  b.textContent = 'Взято';
-  toast(`Сцена ${Number(b.dataset.i) + 1} в поле. Жми «Создать видео».`);
-  $('#prompt').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  s.text = e.target.value;
+  if (s.error) { s.error = ''; paintShots(); }
+  saveDraft();
 });
 
 // ---------- Десктоп: клавиши, перетаскивание, вставка ----------
@@ -928,13 +1221,87 @@ document.addEventListener('paste', (e) => {
   usePhotoFile(item.getAsFile());
 });
 
+// ---------- Черновик: форма открывается такой, какой её оставили ----------
+const DRAFT = window.__kadrDemo ? 'kadr_draft_demo' : 'kadr_draft';
+const DRAFT_PHOTO = `${DRAFT}_photo`; // отдельно: фото большое, незачем переписывать его на каждую букву
+let draftReady = false; // пока форма не восстановлена, не затираем сохранённое пустым
+
+function saveDraft() {
+  if (!draftReady) return;
+  const { mode, model, duration, aspect, photoModel, photoAspect, style, imageUrl } = state;
+  if (inStory) script.story = $('#prompt').value;
+  const one = inStory ? single : { text: $('#prompt').value, modelPrompt: state.modelPrompt };
+  const { open, story, total, tips, note } = script;
+  const shots = script.shots.map(({ sending, error, ...s }) => s);
+  try {
+    localStorage.setItem(DRAFT, JSON.stringify({
+      mode, model, duration, aspect, photoModel, photoAspect, style, imageUrl,
+      prompt: one.text, modelPrompt: one.modelPrompt, script: { open, story, total, shots, tips, note },
+    }));
+  } catch {}
+}
+
+function savePhotoDraft() {
+  if (!draftReady) return;
+  try {
+    if (state.image) localStorage.setItem(DRAFT_PHOTO, state.image);
+    else localStorage.removeItem(DRAFT_PHOTO);
+  } catch { localStorage.removeItem(DRAFT_PHOTO); } // не влезло: лучше без фото, чем со старым
+}
+
+function restoreDraft() {
+  let d = {};
+  let image = null;
+  try {
+    d = JSON.parse(localStorage.getItem(DRAFT)) || {};
+    image = localStorage.getItem(DRAFT_PHOTO);
+  } catch {}
+  // Берём только то, что приложение ещё умеет: модели и форматы со временем меняются.
+  if (VIDEO_MODELS[d.model]) state.model = d.model;
+  if (VIDEO_MODELS[state.model].lengths.includes(d.duration)) state.duration = d.duration;
+  if (VIDEO_ASPECTS.includes(d.aspect)) state.aspect = d.aspect;
+  if (PHOTO_MODELS[d.photoModel]) state.photoModel = d.photoModel;
+  if (PHOTO_ASPECTS.includes(d.photoAspect)) state.photoAspect = d.photoAspect;
+  if (STYLES.some((x) => x.id === d.style)) state.style = d.style;
+  if (d.modelPrompt?.ru && d.modelPrompt.ru === d.prompt) setPrompt(d.modelPrompt.ru, d.modelPrompt.en);
+  else setPrompt(d.prompt || '');
+  const sc = d.script || {};
+  Object.assign(script, {
+    open: !!sc.open, story: sc.story || '', note: sc.note || '',
+    total: [15, 30, 45].includes(sc.total) ? sc.total : 15,
+    shots: Array.isArray(sc.shots) ? sc.shots.filter((s) => s && s.ru) : [],
+    tips: Array.isArray(sc.tips) ? sc.tips : [],
+  });
+  renderScript();
+  setMode(PROMPT[d.mode] ? d.mode : 'image');
+  setPhoto({ image, imageUrl: d.imageUrl || null });
+  draftReady = true;
+}
+
+function forgetDraft() {
+  scriptRun++;
+  Object.assign(script, { open: false, story: '', total: 15, shots: [], tips: [], note: '' });
+  renderScript();
+  syncField();
+  setPrompt('');
+  setPhoto();
+  $('#improved').hidden = true;
+  localStorage.removeItem(DRAFT);
+  localStorage.removeItem(DRAFT_PHOTO);
+}
+
 // ---------- Старт ----------
 // Если на сервере уже новая версия, а страница старая — перезагружаемся сами.
+// Но не посреди дела: отправка, открытое окно или ответ помощника пропали бы. Проверим при следующем возврате.
+function midWork() {
+  return $('#go').disabled || $('#improve').disabled || $('#scriptGo').disabled
+    || !!document.querySelector('dialog[open]') || !$('#improved').hidden || script.shots.some((s) => s.sending);
+}
 async function checkVersion() {
   try {
     const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
     $('#ver').textContent = `Версия ${v.version}${v.commit ? ' · ' + v.commit : ''}`;
-    if (v.version && v.version !== APP_VERSION && !sessionStorage.getItem('kadr_reloaded_' + v.version)) {
+    if (v.version && v.version !== APP_VERSION && !midWork() && !sessionStorage.getItem('kadr_reloaded_' + v.version)) {
       sessionStorage.setItem('kadr_reloaded_' + v.version, '1');
       location.reload();
     }
@@ -942,7 +1309,7 @@ async function checkVersion() {
 }
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
-setMode('image');
+restoreDraft();
 if (!pw()) showLock();
 else enter()
   .catch((err) => { if (err.message !== 'Неверный пароль') showLock(err.message); });

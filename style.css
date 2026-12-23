@@ -75,7 +75,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .balance.is-low { background: var(--danger); }
 
 /* ---------- Режимы ---------- */
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 16px; }
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 16px; }
 .mode {
   text-align: left; padding: 14px 14px 13px; background: var(--surface);
   border-bottom: 3px solid transparent; transition: background .2s, border-color .2s;
@@ -95,7 +95,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   transition: border-color .15s;
 }
 .input:focus { border-color: var(--lime); }
-.input--area { resize: none; min-height: 96px; font-size: 16px; }
+.input--area { resize: none; min-height: 96px; max-height: 34vh; font-size: 16px; field-sizing: content; } /* выше нельзя: подсказка ушла бы под кнопку «Создать» */
 
 .photo { position: relative; }
 .photo__pick {
@@ -119,6 +119,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   background: rgba(12,14,13,.82); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font-size: 13px; font-weight: 700;
 }
+.tag--right { left: auto; right: 12px; }
 
 .ideas {
   display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
@@ -200,7 +201,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .viewer {
   position: fixed; inset: 0; z-index: 20; background: #050606; color: var(--text);
   width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0;
-  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr); /* иначе кнопки распирают окно шире телефона */
+  grid-template-rows: auto minmax(0, 1fr) auto;
   padding: calc(var(--safe-top) + 8px) 0 calc(var(--safe-bottom) + 16px);
   animation: rise .22s ease-out;
 }
@@ -210,11 +212,13 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .viewer__bar { display: flex; justify-content: flex-end; padding: 0 12px; }
 .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; background: var(--surface); }
 .icon-btn svg { width: 22px; height: 22px; }
-.viewer__stage { display: grid; place-items: center; min-height: 0; padding: 8px 0; }
+.viewer__stage { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-height: 0; padding: 8px 0; }
 .viewer__stage video, .viewer__stage img { max-width: 100%; max-height: 100%; background: #000; object-fit: contain; }
 .viewer__info { padding: 0 18px; max-width: 560px; width: 100%; margin: 0 auto; }
-.viewer__prompt { margin: 0 0 4px; font-weight: 600; }
-.viewer__actions { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin-top: 14px; }
+.viewer__prompt { margin: 0 0 4px; font-weight: 600; max-height: 22vh; overflow-y: auto; } /* длинный сценарий не вытесняет видео и кнопки */
+.viewer__actions { display: grid; grid-template-columns: repeat(3, auto); gap: 8px; margin-top: 14px; }
+.viewer__actions .btn { padding: 0 10px; }
+@media (max-width: 340px) { .viewer__actions .btn { font-size: 14px; padding: 0 6px; } }
 
 /* ---------- Тост ---------- */
 .toast {
@@ -222,6 +226,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   background: var(--text); color: var(--ink); padding: 12px 16px; font-weight: 700; font-size: 14px;
   z-index: 30; max-width: calc(100% - 36px);
 }
+.toast button { margin-left: 12px; min-height: 44px; margin-block: -12px; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+/* На телефоне внизу стоит кнопка «Создать»: сообщение показываем над ней. */
+@media (max-width: 1099px) { .toast { bottom: calc(var(--safe-bottom) + 84px); width: max-content; } }
 
 @media (min-width: 700px) {
   .grid { grid-template-columns: repeat(3, 1fr); }
@@ -265,7 +272,10 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   font: 700 12px/1 var(--display); letter-spacing: .04em; text-transform: uppercase;
   background: rgba(12,14,13,.75); color: var(--text);
 }
-@media (max-width: 380px) { .mode__name { font-size: 13px; } .mode { padding: 12px 10px 11px; } }
+@media (max-width: 420px) { .mode { padding: 14px 10px 13px; } .mode__num { font-size: 11px; letter-spacing: 0; } }
+@media (max-width: 380px) { .mode__name { font-size: 13px; } .mode { padding: 12px 8px 11px; } }
+@media (max-width: 340px) { .mode__name { font-size: 12px; } .mode__num { font-size: 10px; } }
+@media (max-width: 340px) { .top__right { gap: 4px; } .top__right .top__btn { padding: 0 8px; } .top__right .balance { padding: 8px; } }
 
 /* ---------- Шапка ---------- */
 .top__right { display: flex; align-items: center; gap: 8px; }
@@ -309,7 +319,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .coach__warn { margin: 0; font-size: 13px; color: var(--danger); }
 .coach__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .btn--line { min-height: 44px; font-size: 13px; background: var(--bg); border: 1px solid var(--line); justify-content: space-between; padding: 0 12px; }
-.btn--line em, .btn--primary em { font-style: normal; font-size: 12px; opacity: .65; }
+.btn--line em, .btn--primary em, #scriptGo em { font-style: normal; font-size: 12px; opacity: .65; }
 .btn--ghost-muted { background: transparent; color: var(--muted); }
 .coach__result, .coach__script { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .coach__ru { margin: 0; font-weight: 600; }
@@ -322,11 +332,21 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .coach__btns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; }
 .row--bare { background: none; padding: 0; }
 .shots { display: grid; gap: 6px; }
-.shot { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 10px; background: var(--bg); }
+.shot { display: grid; gap: 8px; padding: 10px; background: var(--bg); }
+.shot__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.shot__beat { font-size: 12px; color: var(--muted); }
+.shot__state { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted); }
+.shot__state.is-busy { color: var(--text); }
+.shot__state.is-done { color: var(--lime); }
+.shot__state.is-failed { color: var(--danger); }
+.shot__text { resize: none; padding: 10px; font-size: 16px; line-height: 1.4; min-height: 66px; max-height: 40vh; field-sizing: content; }
+.shot__foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.shot__len { margin-right: auto; }
+.btn--small { min-height: 44px; padding: 0 14px; font-size: 14px; }
+.shot__go { min-width: 132px; }
+.shot__go em { font-style: normal; font-size: 12px; opacity: .65; }
 .shot__n { font: 800 18px/1 var(--display); color: var(--lime); }
 .shot__t { font-weight: 700; font-size: 14px; }
-.shot__d { font-size: 13px; color: var(--muted); }
-.shot button { padding: 0 14px; min-height: 44px; font-size: 14px; font-weight: 700; background: var(--surface-2); }
 .shots__sum { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
 
 /* ---------- Фокус с клавиатуры ---------- */
@@ -339,7 +359,10 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 }
 
 /* ---------- Помощник ждёт текста ---------- */
-.coach.is-idle .coach__checks, .coach.is-idle .coach__actions { display: none; }
+.coach.is-idle .coach__checks, .coach.is-idle #improve { display: none; }
+.coach.is-idle .coach__actions, .coach.is-story .coach__actions { grid-template-columns: 1fr; }
+.coach.is-story .coach__script { padding-top: 0; border-top: 0; }
+#scriptOpen.is-suggested { border-color: var(--lime); color: var(--lime); }
 .coach.is-idle { padding: 0; background: none; border: 0; }
 
 /* ---------- Подтверждение ---------- */
@@ -413,7 +436,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   .photo__pick { aspect-ratio: 21 / 9; }
   .photo.is-compact .photo__pick { min-height: 88px; }
   .photo__preview img { max-height: 44vh; }
-  .input--area { min-height: 120px; font-size: 16px; }
+  .input--area { min-height: 120px; max-height: 50vh; }
   .ideas { flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
   .btn--go { min-height: 64px; font-size: 17px; }
   .hotkey { display: block; margin: -4px 0 0; text-align: right; }
@@ -437,6 +460,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   .viewer__stage { padding: 0; }
   .viewer__stage video, .viewer__stage img { max-height: calc(100vh - 140px); }
   .viewer__info { align-self: end; padding: 0; }
+  .viewer__prompt { max-height: 50vh; }
   .viewer__actions { grid-template-columns: 1fr; }
 }
 
@@ -450,7 +474,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   .mode:not(.is-active):hover { background: var(--surface-2); }
   .style:not(.is-on):hover, .chip:hover, .btn--line:hover { border-color: var(--muted); }
   .seg button:not(.is-on):hover { color: var(--text); background: var(--surface-2); }
-  .top__btn:hover, .icon-btn:hover, .shot button:hover, .prow__actions button:hover { background: var(--line); }
+  .top__btn:hover, .icon-btn:hover, .prow__actions button:hover { background: var(--line); }
   .top__btn--ghost:hover { background: none; color: var(--text); }
   .btn--primary:hover { background: #d3f25e; }
   .photo__pick:hover { background: linear-gradient(var(--surface-2), var(--surface-2)) padding-box, repeating-linear-gradient(45deg, var(--muted) 0 8px, transparent 8px 16px) border-box; }

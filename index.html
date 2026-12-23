@@ -93,11 +93,12 @@
         <figure id="preview" class="photo__preview" hidden>
           <img id="previewImg" alt="">
           <button type="button" id="replace" class="tag">Заменить</button>
+          <button type="button" id="removePhoto" class="tag tag--right">Убрать</button>
         </figure>
       </div>
 
       <label class="field-label" for="prompt" id="promptLabel">Что происходит в кадре</label>
-      <textarea id="prompt" class="input input--area" rows="3" maxlength="2000"
+      <textarea id="prompt" class="input input--area" rows="3"
         placeholder="Медленный пролёт дрона, золотой час"></textarea>
 
       <div class="ideas" id="ideas"></div>
@@ -108,7 +109,7 @@
         <p class="coach__warn" id="warn" hidden></p>
         <div class="coach__actions">
           <button type="button" id="improve" class="btn btn--line"><span>Улучшить описание</span><em>бесплатно</em></button>
-          <button type="button" id="scriptOpen" class="btn btn--line"><span>Сценарий по сценам</span></button>
+          <button type="button" id="scriptOpen" class="btn btn--line" aria-expanded="false" aria-controls="script"><span>Сценарий по сценам</span></button>
         </div>
 
         <div class="coach__result" id="improved" hidden>
@@ -124,8 +125,7 @@
         </div>
 
         <div class="coach__script" id="script" hidden>
-          <span class="field-label">Сценарий: идея → короткие сцены</span>
-          <p class="muted small">Каждая сцена делается отдельным роликом, поэтому неудачную можно переснять, не платя за весь фильм.</p>
+          <p class="muted small">Каждая сцена снимается отдельным роликом: неудачную можно переснять, не платя за весь фильм.</p>
           <div class="row row--bare">
             <span class="row__label">Всего, сек</span>
             <div class="seg" id="scriptTotal">
@@ -135,6 +135,9 @@
             </div>
           </div>
           <button type="button" id="scriptGo" class="btn btn--primary"><span>Разбить на сцены</span><em>бесплатно</em></button>
+          <p id="scriptError" class="error" role="alert" hidden></p>
+          <p id="shotsSum" class="shots__sum" hidden></p>
+          <p id="heroHint" class="coach__rec" hidden></p>
           <div id="shots" class="shots"></div>
           <ul class="coach__tips" id="scriptTips"></ul>
         </div>
@@ -223,7 +226,7 @@
       <p id="askText" class="muted"></p>
       <div class="ask__btns">
         <button value="ok" id="askOk" class="btn btn--primary"><span></span></button>
-        <button value="no" class="btn"><span>Отмена</span></button>
+        <button value="no" id="askNo" class="btn"><span>Отмена</span></button>
       </div>
     </form>
   </dialog>
