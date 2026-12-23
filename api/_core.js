@@ -8,6 +8,16 @@ import {
 
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 const DONE = ['completed', 'failed', 'cancelled', 'expired'];
+const MAX_PROMPT = 2000; // то же число в app.js
+
+// Длинный текст не режем молча: иначе платишь за ролик по обрывку сценария.
+function readPrompt(value) {
+  const text = String(value || '').trim();
+  if (text.length > MAX_PROMPT) {
+    throw new HttpError(400, `В описании ${text.length} знаков, помещается ${MAX_PROMPT}. Оставь одну сцену. Ничего не потрачено.`);
+  }
+  return text;
+}
 
 async function uploadDataUrl(dataUrl) {
   const m = /^data:(image\/(png|jpeg|webp));base64,(.+)$/.exec(dataUrl || '');
@@ -47,7 +57,7 @@ async function hold(who, amount, what) {
 }
 
 export async function createVideo(who, body) {
-  const prompt = String(body.prompt || '').trim().slice(0, 2000);
+  const prompt = readPrompt(body.prompt);
   const { model, duration, price: estimate } = videoQuote(body);
   const aspect = ASPECTS.includes(body.aspect) ? body.aspect : '9:16';
   if (!prompt && !body.image && !body.image_url) throw new HttpError(400, 'Опиши идею для видео');
@@ -81,7 +91,7 @@ export async function createVideo(who, body) {
 }
 
 export async function createPhoto(who, body) {
-  const prompt = String(body.prompt || '').trim().slice(0, 2000);
+  const prompt = readPrompt(body.prompt);
   if (!prompt) throw new HttpError(400, 'Опиши, что должно быть на фото');
   const { model, price: estimate } = photoQuote(body);
   const aspect = IMAGE_ASPECTS.includes(body.aspect) ? body.aspect : '3:4';
@@ -215,10 +225,10 @@ function improveTask(b) {
 function scriptTask(b) {
   const total = Math.min(60, Math.max(5, Number(b.total) || 15));
   return [
-    `Разбей идею на короткий сценарий из отдельных роликов общей длиной около ${total} сек. Каждая сцена — отдельная генерация 5–10 сек, одно действие, свой ракурс камеры. Сцены должны складываться в историю (крючок в начале, финал в конце) и сохранять одного и того же героя и стиль.`,
+    `Разбей идею на короткий сценарий из отдельных роликов общей длиной около ${total} сек. Каждая сцена — отдельная генерация 5–10 сек, одно действие, свой ракурс камеры. Сцены должны складываться в историю и сохранять одного и того же героя и стиль. Держи дугу истории: хук, контекст, напряжение, поворот, развязка; если сцен меньше пяти, оставь хук, поворот и развязку.`,
     `Идея автора: «${b.text}»`,
     'Верни JSON:',
-    '{"shots": [{"title": "2–4 слова по-русски", "prompt_en": "промпт на английском, 25–50 слов, герой описан одинаково во всех сценах", "prompt_ru": "одна фраза по-русски", "duration": 5 или 10}],',
+    '{"shots": [{"title": "2–4 слова по-русски", "beat": "хук | контекст | напряжение | поворот | развязка", "prompt_en": "промпт на английском, 25–50 слов, герой описан одинаково во всех сценах", "prompt_ru": "тот же промпт по-русски со всеми деталями: автор правит его и отправляет в модель", "duration": 5 или 10}],',
     ' "tips": ["2–3 совета, как снять это дешевле и лучше"]}',
   ].join('\n');
 }
@@ -231,8 +241,9 @@ function parseJson(text) {
 }
 
 export async function assist(who, b) {
-  const text = String(b.text || '').trim().slice(0, 1500);
+  const text = readPrompt(b.text);
   if (!text) throw new HttpError(400, 'Напиши хотя бы пару слов идеи');
+  const maxTokens = b.task === 'script' ? 3200 : 1600; // в сценарии каждая сцена на двух языках
   const task = b.task === 'script' ? scriptTask({ ...b, text }) : improveTask({ ...b, text });
   let reserved = await hold(who, ASSIST_ESTIMATE, 'помощник');
   try {
@@ -244,7 +255,7 @@ export async function assist(who, b) {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), FREE_TIMEOUT_MS);
       try {
-        out = await orChat({ models: FREE_MODELS, messages, temperature: 0.6, max_tokens: 1600, usage: { include: true } }, ctl.signal);
+        out = await orChat({ models: FREE_MODELS, messages, temperature: 0.6, max_tokens: maxTokens, usage: { include: true } }, ctl.signal);
       } finally { clearTimeout(timer); }
       data = parseJson(out?.choices?.[0]?.message?.content || '');
     } catch { out = null; data = null; }
@@ -252,7 +263,7 @@ export async function assist(who, b) {
     if (!data) {
       out = await orChat({
         models: TEXT_MODELS, messages, response_format: { type: 'json_object' },
-        temperature: 0.6, max_tokens: 1600, usage: { include: true },
+        temperature: 0.6, max_tokens: maxTokens, usage: { include: true },
       });
       data = parseJson(out?.choices?.[0]?.message?.content || '');
     }

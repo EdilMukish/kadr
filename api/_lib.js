@@ -213,7 +213,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v15'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v18'; // менять вместе с APP_VERSION в app.js
 
 export async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;
