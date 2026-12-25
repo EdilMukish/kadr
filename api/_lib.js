@@ -28,6 +28,10 @@ export const SWAP_PRICES = { '720p': 0.03, '1080p': 0.06 };
 export const SWAP_MAX_SEC = 30;
 export const SWAP_MAX_MB = 50; // лимит файла в бесплатном Supabase
 export const SWAP_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+// Замена предмета (кольцо → кальян и т.п.): Pruna P-Video-Edit на Replicate, звук остаётся, до 15 сек.
+export const EDIT_MODEL = 'prunaai/p-video-edit';
+export const EDIT_PRICE = 0.045;
+export const EDIT_MAX_SEC = 15;
 
 // Кинематографичные стили. Для видео — движение камеры и свет, для фото — только свет и картинка.
 export const STYLES = {

@@ -84,6 +84,10 @@
           <span class="row__label">Длина, сек</span>
           <div class="seg seg--tight" data-name="duration"></div>
         </div>
+        <div class="row" id="targetRow" hidden>
+          <span class="row__label">Что меняем</span>
+          <div class="seg" data-name="target"></div>
+        </div>
         <div class="row" id="resRow" hidden>
           <span class="row__label">Качество</span>
           <div class="seg" data-name="res"></div>
@@ -132,7 +136,22 @@
         </div>
         <p id="swapNote" class="muted small" hidden></p>
         <div id="swapPeople" class="swap__people"></div>
-        <p class="muted small">Звук, движение и губы останутся как в твоём видео. Меняются только люди, до трёх за раз. Предметы в руках остаются.</p>
+        <div id="swapObj" class="swap__obj" hidden>
+          <label class="field-label" for="objWhat">Что в видео заменить</label>
+          <input id="objWhat" class="input" maxlength="200" placeholder="Золотое кольцо в руке">
+          <label class="field-label" for="objTo">На что</label>
+          <input id="objTo" class="input" maxlength="200" placeholder="Маленький стеклянный кальян">
+          <div class="person">
+            <img id="objPhotoImg" class="person__photo" alt="Фото нового предмета" hidden>
+            <span id="objPhotoEmpty" class="person__face" aria-hidden="true"></span>
+            <div class="person__text"><b>Фото нового предмета</b><small>по желанию: так модель точнее повторит его вид</small></div>
+            <div class="person__slot">
+              <button type="button" id="objPhotoPick" class="btn btn--line btn--small"><span>Добавить</span></button>
+              <button type="button" id="objPhotoClear" class="btn btn--ghost-muted btn--small" hidden><span>Убрать</span></button>
+            </div>
+          </div>
+        </div>
+        <p class="muted small" id="swapTip">Звук, движение и губы останутся как в твоём видео. Меняются только люди, до трёх за раз. Предмет меняется отдельным запуском.</p>
       </div>
 
       <p id="sheetHint" class="muted small" hidden>Получится одно фото 16:9 на сером фоне: ты во весь рост спереди с размытым лицом, со спины и крупно лицо. Лицо и причёска берутся с селфи. Потом этот лист можно ставить фото-образцом в «Новое фото» или первым кадром в «Из фото», чтобы герой не менялся.</p>

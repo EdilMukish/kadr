@@ -15,8 +15,11 @@ const PHOTO_MODELS = {
 };
 // Замена человека в готовом видео (Replicate): $ за секунду готового видео.
 const SWAP = { model: 'prunaai/p-video-replace', name: 'P-Video-Replace', maxSec: 30, maxMb: 50, maxPeople: 3, perSec: { '720p': 0.03, '1080p': 0.06 } };
+// Замена предмета — другая модель: дороже, видео короче.
+const EDIT = { model: 'prunaai/p-video-edit', name: 'P-Video-Edit', maxSec: 15, perSec: 0.045 };
+const TARGETS = [['person', 'Людей'], ['object', 'Предмет']];
 const MODEL_NAME = Object.fromEntries(
-  [...Object.entries(VIDEO_MODELS), ...Object.entries(PHOTO_MODELS), [SWAP.model, { name: SWAP.name }]].map(([k, v]) => [k, v.name]),
+  [...Object.entries(VIDEO_MODELS), ...Object.entries(PHOTO_MODELS), [SWAP.model, { name: SWAP.name }], [EDIT.model, { name: EDIT.name }]].map(([k, v]) => [k, v.name]),
 );
 const MUSE = VIDEO_MODELS['meta/muse-video-2']; // единственная берёт фото как образец, а не как первый кадр
 const VIDEO_ASPECTS = ['9:16', '1:1', '16:9'];
@@ -71,6 +74,8 @@ const state = {
   sheetModel: 'google/gemini-3.1-flash-image',
   gender: 'man',
   swapRes: '720p',
+  swapTarget: 'person', // person | object
+  objPhoto: null,
   // Своё видео для замены: файл, длина, кадр для поиска людей и список людей с фото.
   swap: { file: null, src: null, duration: 0, frame: null, people: [], uploaded: null, searched: false },
   style: null,
@@ -241,9 +246,12 @@ function segHtml(items, current) {
 function renderSettings() {
   const photo = state.mode === 'photo';
   $('#genderRow').hidden = state.mode !== 'sheet';
-  $('#resRow').hidden = state.mode !== 'swap';
+  $('#targetRow').hidden = state.mode !== 'swap';
+  $('#resRow').hidden = state.mode !== 'swap' || state.swapTarget === 'object';
   if (state.mode === 'swap') {
+    $('[data-name=target]').innerHTML = segHtml(TARGETS, state.swapTarget);
     $('[data-name=res]').innerHTML = segHtml(Object.keys(SWAP.perSec).map((r) => [r, r]), state.swapRes);
+    paintSwapTarget();
   } else if (state.mode === 'sheet') {
     $('[data-name=model]').innerHTML = segHtml(Object.entries(PHOTO_MODELS).map(([k, m]) => [k, m.short]), state.sheetModel);
     $('[data-name=gender]').innerHTML = segHtml(SHEET_GENDERS, state.gender);
@@ -277,6 +285,7 @@ document.querySelectorAll('.seg').forEach((seg) => {
     if (name === 'model' && state.mode === 'sheet') state.sheetModel = v;
     else if (name === 'gender') state.gender = v;
     else if (name === 'res') state.swapRes = v;
+    else if (name === 'target') state.swapTarget = v;
     else if (name === 'model') photo ? (state.photoModel = v) : (state.model = v);
     else if (name === 'aspect') photo ? (state.photoAspect = v) : (state.aspect = v);
     else if (name === 'duration') state.duration = Number(v);
@@ -288,8 +297,9 @@ function updateCost() {
   analyze();
   if (state.mode === 'swap') {
     const sec = swapSeconds();
-    $('#cost').textContent = sec ? `≈ $${(SWAP.perSec[state.swapRes] * sec).toFixed(2)}` : `$${SWAP.perSec[state.swapRes]}/сек`;
-    $('#go').querySelector('span').textContent = 'Заменить людей';
+    const per = state.swapTarget === 'object' ? EDIT.perSec : SWAP.perSec[state.swapRes];
+    $('#cost').textContent = sec ? `≈ $${(per * sec).toFixed(2)}` : `$${per}/сек`;
+    $('#go').querySelector('span').textContent = state.swapTarget === 'object' ? 'Заменить предмет' : 'Заменить людей';
     return;
   }
   const c = state.mode === 'sheet' ? PHOTO_MODELS[state.sheetModel].price
@@ -530,6 +540,11 @@ function pickSwapPhoto(i) {
 $('#swapPhotoFile').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
+  if (f && swapPhotoFor === 'object') {
+    try { state.objPhoto = await shrink(f); } catch { return showError('Не получилось открыть это фото. Попробуй другое.'); }
+    hideError();
+    return paintSwapTarget();
+  }
   const p = state.swap.people[swapPhotoFor];
   if (!f || !p) return;
   try { p.photo = await shrink(f); } catch { return showError('Не получилось открыть это фото. Попробуй другое.'); }
@@ -549,14 +564,12 @@ function paintSwap() {
   const s = state.swap;
   $('#swapPick').hidden = !!s.file;
   $('#swapPreview').hidden = !s.file;
-  $('#swapFind').hidden = !s.file;
   $('#swapMeta').hidden = !s.duration;
   if (s.duration) {
     const v = $('#swapVideo');
     $('#swapMeta').textContent = `${swapSeconds()} сек · ${v.videoWidth}×${v.videoHeight} · ${(s.file.size / 1048576).toFixed(1)} МБ`;
   }
   const n = s.people.filter((p) => p.photo).length;
-  $('#swapNote').hidden = !s.searched;
   $('#swapNote').textContent = !s.people.length ? 'Людей не нашёл. Нажми «Один человек, без поиска».'
     : n ? `Заменю ${n} из ${s.people.length}. Остальные останутся как есть.`
       : 'Добавь фото к тем, кого заменить. Остальные останутся как есть.';
@@ -567,7 +580,64 @@ function paintSwap() {
         ? `<span class="person__arrow" aria-hidden="true">→</span><img class="person__photo" src="${p.photo}" alt="Новое фото"><button type="button" class="btn btn--ghost-muted btn--small" data-act="clear"><span>Убрать</span></button>`
         : `<button type="button" class="btn btn--line btn--small" data-act="photo"><span>Фото, на кого</span></button>`}</div>
     </div>`).join('');
+  paintSwapTarget();
   if (state.mode === 'swap') updateCost();
+}
+
+// Люди или предмет: у предмета своё поле и своя модель.
+function paintSwapTarget() {
+  const obj = state.swapTarget === 'object';
+  const s = state.swap;
+  $('#swapObj').hidden = !obj || !s.file;
+  $('#swapFind').hidden = obj || !s.file;
+  $('#swapPeople').hidden = obj;
+  $('#swapNote').hidden = obj || !s.searched;
+  $('#swapTip').textContent = obj
+    ? `Меняется только этот предмет, звук и всё остальное остаются. Видео до ${EDIT.maxSec} сек. Предмет в руке, которая двигается, сложнее всего: может выйти не с первого раза.`
+    : 'Звук, движение и губы останутся как в твоём видео. Меняются только люди, до трёх за раз. Предмет меняется отдельным запуском.';
+  $('#objPhotoImg').hidden = !state.objPhoto;
+  $('#objPhotoEmpty').hidden = !!state.objPhoto;
+  if (state.objPhoto) $('#objPhotoImg').src = state.objPhoto;
+  $('#objPhotoPick').querySelector('span').textContent = state.objPhoto ? 'Заменить' : 'Добавить';
+  $('#objPhotoClear').hidden = !state.objPhoto;
+}
+
+$('#objPhotoPick').addEventListener('click', () => { swapPhotoFor = 'object'; $('#swapPhotoFile').click(); });
+$('#objPhotoClear').addEventListener('click', () => { state.objPhoto = null; paintSwapTarget(); });
+
+async function runObjectSwap(sec) {
+  const what = $('#objWhat').value.trim();
+  const to = $('#objTo').value.trim();
+  if (sec > EDIT.maxSec) return showError(`Для замены предмета видео до ${EDIT.maxSec} сек, а это ${sec}. Обрежь его и загрузи снова.`);
+  if (!what || !to) return showError('Напиши, что в видео заменить и на что.');
+  const price = EDIT.perSec * sec;
+  if (!(await ask({
+    title: `Заменить предмет за $${price.toFixed(2)}?`,
+    text: `${EDIT.name} · ${sec} сек. «${what}» → «${to}». Звук из твоего видео. Оплата с баланса Replicate.`,
+    ok: `Заменить за $${price.toFixed(2)}`,
+  }))) return;
+  const go = $('#go');
+  go.disabled = true;
+  try {
+    go.querySelector('span').textContent = 'Загружаю видео…';
+    const videoUrl = await uploadSwapVideo();
+    go.querySelector('span').textContent = 'Отправляю…';
+    const { video } = await api('/api/generate', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'swap', target: 'object', video_url: videoUrl, duration: state.swap.duration, what, to, image: state.objPhoto }),
+    });
+    state.videos.unshift(video);
+    renderGrid();
+    watch(video);
+    loadBalance();
+    toast('Замена предмета в работе. Обычно это несколько минут.');
+    $('.library').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    go.disabled = false;
+    updateCost();
+  }
 }
 
 // Видео кладём в хранилище прямо из браузера: через сервер больше 4.5 МБ не пролезет.
@@ -589,6 +659,7 @@ async function runSwap() {
   const s = state.swap;
   const sec = swapSeconds();
   if (!s.file) return showError('Сначала выбери видео.');
+  if (state.swapTarget === 'object') return runObjectSwap(sec);
   if (sec > SWAP.maxSec) return showError(`Видео ${sec} сек, помещается до ${SWAP.maxSec}. Обрежь его и загрузи снова.`);
   const people = s.people.filter((p) => p.photo);
   if (!people.length) return showError(s.people.length ? 'Добавь фото хотя бы к одному человеку.' : 'Нажми «Найти людей» и добавь фото того, кто появится в видео.');
@@ -890,8 +961,15 @@ $('#again').addEventListener('click', async () => {
   if (!v) return;
   closeViewer();
   if (v.mode === 'swap') {
+    // Готовый результат становится исходником: так можно сначала заменить людей, потом предмет.
     setMode('swap');
-    toast(state.swap.file ? 'Видео и фото на месте: поменяй, что нужно.' : 'Выбери видео и фото заново: исходники в форме не хранятся.');
+    try {
+      const blob = await (await fetch(v.video_url)).blob();
+      await useSwapFile(new File([blob], `kadr-${v.id.slice(0, 8)}.mp4`, { type: 'video/mp4' }));
+      toast('Готовое видео стало исходником: выбери, что менять дальше.');
+    } catch {
+      toast('Не получилось взять это видео. Выбери его заново.');
+    }
   } else if (v.mode === 'photo') {
     // «Оживить»: готовое фото становится первым кадром видео.
     setMode('image');
@@ -1515,14 +1593,14 @@ let draftReady = false; // пока форма не восстановлена, 
 
 function saveDraft() {
   if (!draftReady) return;
-  const { mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, swapRes, style, imageUrl } = state;
+  const { mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, swapRes, swapTarget, style, imageUrl } = state;
   if (inStory) script.story = $('#prompt').value;
   const one = inStory ? single : { text: $('#prompt').value, modelPrompt: state.modelPrompt };
   const { open, story, total, tips, note } = script;
   const shots = script.shots.map(({ sending, error, ...s }) => s);
   try {
     localStorage.setItem(DRAFT, JSON.stringify({
-      mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, swapRes, style, imageUrl,
+      mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, swapRes, swapTarget, style, imageUrl,
       prompt: one.text, modelPrompt: one.modelPrompt, script: { open, story, total, shots, tips, note },
     }));
   } catch {}
@@ -1551,6 +1629,7 @@ function restoreDraft() {
   if (PHOTO_MODELS[d.sheetModel]) state.sheetModel = d.sheetModel;
   if (['man', 'woman', 'person'].includes(d.gender)) state.gender = d.gender;
   if (SWAP.perSec[d.swapRes]) state.swapRes = d.swapRes;
+  if (TARGETS.some(([t]) => t === d.swapTarget)) state.swapTarget = d.swapTarget;
   if (PHOTO_ASPECTS.includes(d.photoAspect)) state.photoAspect = d.photoAspect;
   if (STYLES.some((x) => x.id === d.style)) state.style = d.style;
   if (d.modelPrompt?.ru && d.modelPrompt.ru === d.prompt) setPrompt(d.modelPrompt.ru, d.modelPrompt.en);

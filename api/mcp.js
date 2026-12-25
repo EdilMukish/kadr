@@ -2,7 +2,7 @@
 // Вход через OAuth (страница /api/oauth/authorize) или заголовок Authorization: Bearer <пароль или код>.
 import {
   MODELS, IMAGE_MODELS, ASPECTS, IMAGE_ASPECTS, STYLES, VERSION, HttpError,
-  SWAP_MODEL, SWAP_PRICES, SWAP_MAX_SEC,
+  SWAP_MODEL, SWAP_PRICES, SWAP_MAX_SEC, EDIT_MODEL, EDIT_PRICE, EDIT_MAX_SEC,
   resolveWho, dbList, leftOf, orKeyInfo,
 } from './_lib.js';
 import {
@@ -24,6 +24,7 @@ const INSTRUCTIONS = [
   'Чтобы герой не менялся от кадра к кадру, сначала сделай generate_character_sheet по фото человека (лист 16:9: спереди, со спины, крупно лицо),',
   'потом передавай ссылку на лист в reference_image_url для generate_photo или в first_frame_url для generate_video.',
   'Чтобы заменить человека в готовом видео (звук и губы остаются как в оригинале), используй swap_person: quote_price с kind: swap и длиной видео, согласие пользователя, потом swap_person и check_video.',
+  'Чтобы заменить предмет (например, кольцо в руке на кальян), используй replace_object: quote_price с kind: object. Людей и предмет в одном видео меняй по очереди: второй запуск — по ссылке на готовый результат первого.',
 ].join(' ');
 
 // ---------- Описание инструментов ----------
@@ -94,9 +95,9 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['video', 'photo', 'sheet', 'swap'], description: 'sheet — лист персонажа, swap — замена человека в готовом видео' },
+        kind: { type: 'string', enum: ['video', 'photo', 'sheet', 'swap', 'object'], description: 'sheet — лист персонажа, swap — замена человека в готовом видео, object — замена предмета в готовом видео' },
         model: { type: 'string' },
-        duration: { type: 'number', description: 'Для видео; для swap — длина исходного видео в секундах' },
+        duration: { type: 'number', description: 'Для видео; для swap и object — длина исходного видео в секундах' },
         resolution: { type: 'string', enum: Object.keys(SWAP_PRICES), description: 'Только для swap, по умолчанию 720p' },
       },
       required: ['kind'],
@@ -189,6 +190,24 @@ const TOOLS = [
     annotations: paid,
   },
   {
+    name: 'replace_object',
+    title: 'Заменить предмет в видео',
+    description: `ТРАТИТ ДЕНЬГИ (${EDIT_PRICE} $/сек: 10 сек ≈ $0.45, оплата на Replicate). Сначала quote_price с kind: object и длиной видео, потом согласие пользователя. Берёт готовое видео (https, MP4, до ${EDIT_MAX_SEC} сек) и меняет один предмет на другой, звук и всё остальное остаются. Предмет в движущейся руке — самый трудный случай, результат может не выйти с первого раза. Готовится несколько минут, проверяй через check_video.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        video_url: { type: 'string', description: 'https-ссылка на исходное видео (MP4)' },
+        duration_seconds: { type: 'number', description: 'Длина исходного видео в секундах (как в quote_price)' },
+        what: { type: 'string', description: 'Что в видео заменить, лучше на английском: например, the gold ring in his hand' },
+        to: { type: 'string', description: 'На что заменить: например, a small glass hookah' },
+        object_photo_url: { type: 'string', description: 'https-ссылка на фото нового предмета (по желанию)' },
+        confirm_price_usd: { type: 'number', description: 'Цена из quote_price, с которой согласился пользователь' },
+      },
+      required: ['video_url', 'duration_seconds', 'what', 'to', 'confirm_price_usd'],
+    },
+    annotations: paid,
+  },
+  {
     name: 'check_video',
     title: 'Проверить видео',
     description: 'Бесплатно. Статус видео по id; когда готово — ссылка на файл.',
@@ -239,12 +258,14 @@ async function runTool(who, name, a = {}) {
         styles: Object.fromEntries(Object.entries(STYLES).map(([k, s]) => [k, { name: s.label, video: !!s.video, photo: !!s.photo }])),
         character_sheet: { tool: 'generate_character_sheet', default_model: SHEET_MODEL, aspect: '16:9', genders: Object.keys(SHEET_GENDERS), use: 'Лист из 3 ракурсов по фото человека; потом ссылка на него идёт в reference_image_url или first_frame_url, чтобы лицо не менялось' },
         person_swap: { tool: 'swap_person', model: SWAP_MODEL, usd_per_second: SWAP_PRICES, max_seconds: SWAP_MAX_SEC, photos: '1–3', keeps: 'движение, камеру, фон, исходный звук и губы', not: 'предметы в руках не меняет' },
+        object_swap: { tool: 'replace_object', model: EDIT_MODEL, usd_per_second: EDIT_PRICE, max_seconds: EDIT_MAX_SEC, photo: 'по желанию, 1', keeps: 'всё, кроме выбранного предмета, и звук' },
         rules: ['Один объект и одно действие на ~5 сек', 'Место, камера, свет, настроение', '30–60 слов, лучше на английском', 'Без надписей в кадре', 'Сначала тест 5 сек на дешёвой модели'],
       });
     case 'check_prompt':
       return json(checkPrompt(a));
     case 'quote_price': {
       if (a.kind === 'photo') { const q = photoQuote(a); return json({ ...q, price_usd: q.price }, `Фото: около ${usd(q.price)}.`); }
+      if (a.kind === 'object') { const q = swapQuote({ ...a, target: 'object' }); return json({ ...q, price_usd: q.price }, `Замена предмета, ${q.duration} сек: около ${usd(q.price)}.`); }
       if (a.kind === 'swap') { const q = swapQuote(a); return json({ ...q, price_usd: q.price }, `Замена человека, ${q.duration} сек в ${q.resolution}: около ${usd(q.price)}.`); }
       if (a.kind === 'sheet') { const q = sheetQuote(a); return json({ ...q, price_usd: q.price }, `Лист персонажа (${IMAGE_MODELS[q.model].label}): около ${usd(q.price)}.`); }
       const q = videoQuote(a);
@@ -300,6 +321,13 @@ async function runTool(who, name, a = {}) {
       const people = (Array.isArray(a.people) ? a.people : []).map((p) => ({ image_url: p?.photo_url, look: p?.who_en, look_en: p?.who_en, where: p?.where }));
       const v = await createSwap(who, { video_url: a.video_url, duration: a.duration_seconds, resolution: q.resolution, people, instruction: a.instruction });
       return json(mediaSummary(v), `Замена запущена (около ${usd(q.price)}). Проверяй через check_video с id ${v.id}, обычно несколько минут.`);
+    }
+    case 'replace_object': {
+      const q = swapQuote({ duration: a.duration_seconds, target: 'object' });
+      const stop = needConfirm(q.price, a.confirm_price_usd);
+      if (stop) return stop;
+      const v = await createSwap(who, { target: 'object', video_url: a.video_url, duration: a.duration_seconds, what: a.what, to: a.to, image_url: a.object_photo_url });
+      return json(mediaSummary(v), `Замена предмета запущена (около ${usd(q.price)}). Проверяй через check_video с id ${v.id}, обычно несколько минут.`);
     }
     case 'check_video': {
       const v = await refreshStatus(who, a.id);

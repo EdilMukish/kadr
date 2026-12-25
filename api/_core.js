@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   MODELS, ASPECTS, IMAGE_MODELS, IMAGE_ASPECTS, STYLES, HttpError,
-  SWAP_MODEL, SWAP_PRICES, SWAP_MAX_SEC, SWAP_MAX_MB, SWAP_TYPES,
+  SWAP_MODEL, SWAP_PRICES, SWAP_MAX_SEC, SWAP_MAX_MB, SWAP_TYPES, EDIT_MODEL, EDIT_PRICE, EDIT_MAX_SEC,
   withStyle, orSubmit, orJob, orDownload, orImage, orChat,
   repSubmit, repGet, repDownload, repStatus,
   dbInsert, dbGet, dbCloseOnce, dbUpdate, storagePut, storageSignUpload, reserve, addSpent, leftOf, owns,
@@ -168,15 +168,39 @@ export async function createSheet(who, body) {
 // Звук и губы — из исходного видео. Модель: P-Video-Replace (Replicate), до 3 фото за раз.
 const round2 = (n) => Math.round(n * 100) / 100;
 
+// target: 'person' (по умолчанию) или 'object' — замена предмета другой моделью.
 export function swapQuote(body) {
-  const resolution = SWAP_PRICES[body.resolution] ? body.resolution : '720p';
+  const object = body.target === 'object';
+  const resolution = object ? 'edit' : SWAP_PRICES[body.resolution] ? body.resolution : '720p';
   const raw = Number(body.duration);
   if (!(raw > 0)) throw new HttpError(400, 'Нужна длина видео в секундах');
   const duration = Math.max(1, Math.ceil(raw - 0.1)); // 10.05 сек считаем как 10
-  if (duration > SWAP_MAX_SEC) {
-    throw new HttpError(400, `Видео ${duration} сек, помещается до ${SWAP_MAX_SEC}. Обрежь его и загрузи снова. Ничего не потрачено.`);
+  const max = object ? EDIT_MAX_SEC : SWAP_MAX_SEC;
+  if (duration > max) {
+    throw new HttpError(400, `Видео ${duration} сек, для замены ${object ? 'предмета' : 'человека'} помещается до ${max}. Обрежь его и загрузи снова. Ничего не потрачено.`);
   }
-  return { model: SWAP_MODEL, resolution, duration, price: round2(SWAP_PRICES[resolution] * duration) };
+  const perSec = object ? EDIT_PRICE : SWAP_PRICES[resolution];
+  return { model: object ? EDIT_MODEL : SWAP_MODEL, target: object ? 'object' : 'person', resolution, duration, price: round2(perSec * duration) };
+}
+
+// Промпт для замены предмета. Слова автора переводим на английский дешёвой моделью; не вышло — оставляем как есть.
+async function objectPrompt(what, to, hasPhoto) {
+  let w = what; let t = to;
+  if (/[а-яёәғқңөұүһі]/i.test(what + to)) {
+    try {
+      const out = await orChat({
+        models: TEXT_MODELS, temperature: 0, max_tokens: 200, response_format: { type: 'json_object' },
+        messages: [{ role: 'user', content: `Translate both phrases to short natural English. Return JSON {"what": "...", "to": "..."} only.\nwhat: ${what}\nto: ${to}` }],
+      });
+      const r = parseJson(out?.choices?.[0]?.message?.content || '');
+      if (r.what) w = String(r.what).slice(0, 200);
+      if (r.to) t = String(r.to).slice(0, 200);
+    } catch { /* модель понимает и по-русски, просто хуже */ }
+  }
+  return [
+    `Replace the ${w} with ${t}${hasPhoto ? ', looking exactly like the object in reference image 1' : ''}.`,
+    'This is the only change. Keep the hands, their grip and movement, the people, their faces and lip movement, the lighting, the camera movement, the background and the audio exactly as in the source video.',
+  ].join(' ');
 }
 
 // Ссылка для загрузки видео прямо из браузера в хранилище.
@@ -246,6 +270,7 @@ export async function createSwap(who, body) {
   const q = swapQuote(body);
   const videoUrl = String(body.video_url || '');
   if (!/^https:\/\/\S+$/i.test(videoUrl)) throw new HttpError(400, 'Нужна https-ссылка на видео');
+  if (q.target === 'object') return createObjectSwap(who, body, q, videoUrl);
   const people = (Array.isArray(body.people) ? body.people : []).filter((p) => p && (p.image || p.image_url));
   if (!people.length) throw new HttpError(400, 'Добавь фото того, кто появится в видео');
   if (people.length > 3) throw new HttpError(400, 'За один раз можно заменить до трёх человек');
@@ -272,6 +297,31 @@ export async function createSwap(who, body) {
   }
 }
 
+// body: { what, to, image | image_url (фото нового предмета, по желанию) }
+async function createObjectSwap(who, body, q, videoUrl) {
+  const what = String(body.what || '').trim().slice(0, 200);
+  const to = String(body.to || '').trim().slice(0, 200);
+  if (!what || !to) throw new HttpError(400, 'Напиши, что в видео заменить и на что');
+  let reserved = await hold(who, q.price, 'замена предмета');
+  try {
+    const photo = await imageInput(body);
+    const prompt = await objectPrompt(what, to, !!photo);
+    const input = { video: videoUrl, prompt, save_audio: true };
+    if (photo) input.images = [photo];
+    const job = await repSubmit(EDIT_MODEL, input);
+    const row = await dbInsert({
+      mode: 'swap', prompt: `Замена предмета · ${what} → ${to}`.slice(0, 300),
+      model: EDIT_MODEL, duration: q.duration, aspect: null,
+      image_url: photo, job_id: `rep:edit:${job.id}`, status: repStatus(job.status),
+      ...(who.id ? { member_id: who.id, estimate: q.price } : {}),
+    });
+    reserved = 0;
+    return row;
+  } finally {
+    if (reserved) await addSpent(who.id, -reserved);
+  }
+}
+
 async function refreshSwap(row) {
   const [, resolution, id] = row.job_id.split(':');
   const job = await repGet(id);
@@ -280,7 +330,8 @@ async function refreshSwap(row) {
     if (!src) throw new Error('Видео готово, но ссылки на файл нет');
     const buf = await repDownload(src);
     const videoUrl = await storagePut(`videos/${row.id}.mp4`, buf, 'video/mp4');
-    const cost = round2((SWAP_PRICES[resolution] || SWAP_PRICES['720p']) * Number(row.duration || 0));
+    const perSec = resolution === 'edit' ? EDIT_PRICE : (SWAP_PRICES[resolution] || SWAP_PRICES['720p']);
+    const cost = round2(perSec * Number(row.duration || 0));
     const closed = await dbCloseOnce(row.id, { status: 'completed', video_url: videoUrl, cost });
     if (closed && row.member_id) await addSpent(row.member_id, cost - Number(row.estimate || 0));
     return closed || dbGet(row.id);

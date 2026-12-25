@@ -499,3 +499,5 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .person__slot { display: flex; align-items: center; gap: 6px; }
 .person__photo { width: 56px; height: 56px; object-fit: cover; outline: 2px solid var(--lime); outline-offset: -2px; }
 .person__arrow { color: var(--lime); font-weight: 700; }
+.swap__obj { display: grid; gap: 8px; }
+.swap__obj .person { margin-top: 4px; border: 1px solid var(--line); }
