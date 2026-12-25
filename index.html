@@ -62,6 +62,9 @@
         <button type="button" class="mode" data-mode="sheet" aria-pressed="false">
           <span class="mode__num">04 · фото</span><span class="mode__name">Лист персонажа</span>
         </button>
+        <button type="button" class="mode" data-mode="swap" aria-pressed="false">
+          <span class="mode__num">05 · видео</span><span class="mode__name">Замена человека</span>
+        </button>
       </nav>
       <div class="styles" id="stylesBlock">
         <div class="styles__head"><span class="field-label">Кино-стиль</span><span id="styleName" class="muted small">без стиля</span></div>
@@ -81,7 +84,11 @@
           <span class="row__label">Длина, сек</span>
           <div class="seg seg--tight" data-name="duration"></div>
         </div>
-        <div class="row">
+        <div class="row" id="resRow" hidden>
+          <span class="row__label">Качество</span>
+          <div class="seg" data-name="res"></div>
+        </div>
+        <div class="row" id="modelRow">
           <span class="row__label">Модель</span>
           <div class="seg" data-name="model"></div>
         </div>
@@ -102,6 +109,30 @@
           <button type="button" id="replace" class="tag">Заменить</button>
           <button type="button" id="removePhoto" class="tag tag--right">Убрать</button>
         </figure>
+      </div>
+
+      <!-- Замена человека: своё видео + фото людей -->
+      <div id="swapBlock" class="swap" hidden>
+        <input id="swapFile" type="file" accept="video/mp4,video/quicktime,video/*" hidden>
+        <input id="swapPhotoFile" type="file" accept="image/*" hidden>
+        <button type="button" id="swapPick" class="photo__pick">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <b>Выбери видео</b>
+          <small>MP4 или MOV, до 30 сек</small>
+        </button>
+        <figure id="swapPreview" class="photo__preview" hidden>
+          <video id="swapVideo" playsinline muted controls preload="auto"></video>
+          <button type="button" id="swapReplace" class="tag">Заменить</button>
+          <button type="button" id="swapRemove" class="tag tag--right">Убрать</button>
+        </figure>
+        <p id="swapMeta" class="muted small" hidden></p>
+        <div class="swap__find" id="swapFind" hidden>
+          <button type="button" id="findPeople" class="btn btn--line"><span>Найти людей</span><em>меньше цента</em></button>
+          <button type="button" id="skipFind" class="btn btn--ghost-muted btn--small"><span>Один человек, без поиска</span></button>
+        </div>
+        <p id="swapNote" class="muted small" hidden></p>
+        <div id="swapPeople" class="swap__people"></div>
+        <p class="muted small">Звук, движение и губы останутся как в твоём видео. Меняются только люди, до трёх за раз. Предметы в руках остаются.</p>
       </div>
 
       <p id="sheetHint" class="muted small" hidden>Получится одно фото 16:9 на сером фоне: ты во весь рост спереди с размытым лицом, со спины и крупно лицо. Лицо и причёска берутся с селфи. Потом этот лист можно ставить фото-образцом в «Новое фото» или первым кадром в «Из фото», чтобы герой не менялся.</p>

@@ -1,6 +1,6 @@
 // Кадр — клиент. Без фреймворков.
 const $ = (s) => document.querySelector(s);
-const APP_VERSION = 'v19'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v20'; // менять вместе с VERSION в api/_lib.js
 // Видео: $ за секунду при 720p и доступные длины — из OpenRouter (19 дек 2026).
 const VIDEO_MODELS = {
   'alibaba/wan-3.0': { name: 'Wan 3.0', short: 'Wan 3.0', perSec: 0.10, lengths: [5, 10, 15, 20, 30] },
@@ -13,8 +13,10 @@ const PHOTO_MODELS = {
   'google/gemini-3.1-flash-image': { name: 'Nano Banana 2', short: 'Nano Banana', price: 0.07 },
   'x-ai/grok-imagine-image-2.0': { name: 'Grok Imagine', short: 'Grok', price: 0.04 },
 };
+// Замена человека в готовом видео (Replicate): $ за секунду готового видео.
+const SWAP = { model: 'prunaai/p-video-replace', name: 'P-Video-Replace', maxSec: 30, maxMb: 50, maxPeople: 3, perSec: { '720p': 0.03, '1080p': 0.06 } };
 const MODEL_NAME = Object.fromEntries(
-  [...Object.entries(VIDEO_MODELS), ...Object.entries(PHOTO_MODELS)].map(([k, v]) => [k, v.name]),
+  [...Object.entries(VIDEO_MODELS), ...Object.entries(PHOTO_MODELS), [SWAP.model, { name: SWAP.name }]].map(([k, v]) => [k, v.name]),
 );
 const MUSE = VIDEO_MODELS['meta/muse-video-2']; // единственная берёт фото как образец, а не как первый кадр
 const VIDEO_ASPECTS = ['9:16', '1:1', '16:9'];
@@ -68,6 +70,9 @@ const state = {
   photoAspect: '3:4',
   sheetModel: 'google/gemini-3.1-flash-image',
   gender: 'man',
+  swapRes: '720p',
+  // Своё видео для замены: файл, длина, кадр для поиска людей и список людей с фото.
+  swap: { file: null, src: null, duration: 0, frame: null, people: [], uploaded: null, searched: false },
   style: null,
   videos: [],
   open: null,
@@ -200,6 +205,7 @@ const PROMPT = {
   idea: ['Опиши идею', 'Бегун на рассвете в горах Алматы, камера летит следом'],
   photo: ['Что на фото', 'Портрет бегуна на рассвете, горы Алматы на фоне'],
   sheet: ['Во что одет', 'Чёрный смокинг, белая рубашка, бабочка, чёрные туфли'],
+  swap: ['', ''],
 };
 
 function setMode(mode) {
@@ -211,6 +217,8 @@ function setMode(mode) {
   });
   const photo = mode === 'photo';
   const sheet = mode === 'sheet';
+  $('#genForm').classList.toggle('is-swap', mode === 'swap');
+  $('#swapBlock').hidden = mode !== 'swap';
   $('#photoBlock').hidden = mode === 'idea';
   $('#photoBlock').classList.toggle('is-compact', photo);
   $('#pickTitle').textContent = photo ? 'Добавить фото-образец' : sheet ? 'Выбери своё селфи' : 'Выбери фото';
@@ -233,7 +241,10 @@ function segHtml(items, current) {
 function renderSettings() {
   const photo = state.mode === 'photo';
   $('#genderRow').hidden = state.mode !== 'sheet';
-  if (state.mode === 'sheet') {
+  $('#resRow').hidden = state.mode !== 'swap';
+  if (state.mode === 'swap') {
+    $('[data-name=res]').innerHTML = segHtml(Object.keys(SWAP.perSec).map((r) => [r, r]), state.swapRes);
+  } else if (state.mode === 'sheet') {
     $('[data-name=model]').innerHTML = segHtml(Object.entries(PHOTO_MODELS).map(([k, m]) => [k, m.short]), state.sheetModel);
     $('[data-name=gender]').innerHTML = segHtml(SHEET_GENDERS, state.gender);
     $('#aspectRow').hidden = true;
@@ -265,6 +276,7 @@ document.querySelectorAll('.seg').forEach((seg) => {
     const photo = state.mode === 'photo';
     if (name === 'model' && state.mode === 'sheet') state.sheetModel = v;
     else if (name === 'gender') state.gender = v;
+    else if (name === 'res') state.swapRes = v;
     else if (name === 'model') photo ? (state.photoModel = v) : (state.model = v);
     else if (name === 'aspect') photo ? (state.photoAspect = v) : (state.aspect = v);
     else if (name === 'duration') state.duration = Number(v);
@@ -274,6 +286,12 @@ document.querySelectorAll('.seg').forEach((seg) => {
 
 function updateCost() {
   analyze();
+  if (state.mode === 'swap') {
+    const sec = swapSeconds();
+    $('#cost').textContent = sec ? `≈ $${(SWAP.perSec[state.swapRes] * sec).toFixed(2)}` : `$${SWAP.perSec[state.swapRes]}/сек`;
+    $('#go').querySelector('span').textContent = 'Заменить людей';
+    return;
+  }
   const c = state.mode === 'sheet' ? PHOTO_MODELS[state.sheetModel].price
     : state.mode === 'photo' ? PHOTO_MODELS[state.photoModel].price
     : VIDEO_MODELS[state.model].perSec * state.duration;
@@ -382,6 +400,232 @@ function shrink(file) {
   });
 }
 
+// ---------- Замена человека в готовом видео ----------
+// Как в VeoSeeBot: видео → «Найти людей» → к каждому своё фото → то же видео с другими людьми.
+const WHERE_RU = { left: 'слева', center: 'в центре', right: 'справа', foreground: 'на переднем плане', background: 'на заднем плане' };
+const swapSeconds = () => (state.swap.duration ? Math.max(1, Math.ceil(state.swap.duration - 0.1)) : 0);
+let swapPhotoFor = -1; // для кого выбирается фото
+
+$('#swapPick').addEventListener('click', () => $('#swapFile').click());
+$('#swapReplace').addEventListener('click', () => $('#swapFile').click());
+$('#swapRemove').addEventListener('click', () => { resetSwap(); $('#swapPick').focus(); });
+$('#swapFile').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) useSwapFile(f);
+});
+
+function resetSwap() {
+  if (state.swap.src) URL.revokeObjectURL(state.swap.src);
+  state.swap = { file: null, src: null, duration: 0, frame: null, people: [], uploaded: null, searched: false };
+  const v = $('#swapVideo');
+  v.removeAttribute('src');
+  v.load();
+  paintSwap();
+}
+
+async function useSwapFile(f) {
+  hideError();
+  if (!/^video\//.test(f.type) && !/\.(mp4|mov)$/i.test(f.name)) return showError('Нужно видео: MP4 или MOV.');
+  if (f.size > SWAP.maxMb * 1024 * 1024) return showError(`Видео больше ${SWAP.maxMb} МБ. Обрежь или сожми его.`);
+  resetSwap();
+  state.swap.file = f;
+  state.swap.src = URL.createObjectURL(f);
+  const v = $('#swapVideo');
+  v.src = state.swap.src;
+  paintSwap();
+  try {
+    await new Promise((ok, bad) => {
+      v.addEventListener('loadedmetadata', ok, { once: true });
+      v.addEventListener('error', bad, { once: true });
+    });
+  } catch {
+    resetSwap();
+    return showError('Не получилось открыть это видео. Попробуй MP4.');
+  }
+  state.swap.duration = v.duration || 0;
+  if (swapSeconds() > SWAP.maxSec) showError(`Видео ${swapSeconds()} сек, помещается до ${SWAP.maxSec}. Обрежь его в «Фото» и загрузи снова.`);
+  try { state.swap.frame = await grabFrame(v); } catch { state.swap.frame = null; }
+  v.currentTime = 0;
+  paintSwap();
+}
+
+// Кадр из середины первой трети видео: по нему ищем людей и вырезаем их лица для списка.
+async function grabFrame(v) {
+  try { await v.play(); v.pause(); } catch {} // айфон не рисует кадр, пока видео ни разу не запускали
+  const at = Math.min(Math.max(0.5, (v.duration || 3) / 3), Math.max(0, (v.duration || 1) - 0.1));
+  await new Promise((ok) => {
+    const t = setTimeout(ok, 4000);
+    v.addEventListener('seeked', () => { clearTimeout(t); ok(); }, { once: true });
+    v.currentTime = at;
+  });
+  const k = Math.min(1, 1024 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * k);
+  c.height = Math.round(v.videoHeight * k);
+  if (!c.width || !c.height) throw new Error('no frame');
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+// Лицо человека из кадра по рамке модели (0–1000).
+function cropFace(frame, box) {
+  return new Promise((resolve) => {
+    if (!frame || !box) return resolve(null);
+    const img = new Image();
+    img.onload = () => {
+      const [y0, x0, y1, x1] = box.map((n) => n / 1000);
+      const w = (x1 - x0) * img.width;
+      const h = (y1 - y0) * img.height;
+      if (w < 4 || h < 4) return resolve(null);
+      const side = Math.min(Math.max(w, h * 0.6), img.width, img.height);
+      const cx = (x0 + x1) / 2 * img.width;
+      const top = y0 * img.height;
+      const c = document.createElement('canvas');
+      c.width = 112; c.height = 112;
+      c.getContext('2d').drawImage(img, Math.max(0, Math.min(img.width - side, cx - side / 2)), Math.max(0, Math.min(img.height - side, top)), side, side, 0, 0, 112, 112);
+      resolve(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => resolve(null);
+    img.src = frame;
+  });
+}
+
+$('#findPeople').addEventListener('click', async () => {
+  if (!state.swap.frame) return showError('Не получилось взять кадр из видео. Нажми «Один человек, без поиска».');
+  const b = $('#findPeople');
+  b.disabled = true;
+  b.querySelector('span').textContent = 'Ищу людей…';
+  hideError();
+  try {
+    const r = await api('/api/assist', { method: 'POST', body: JSON.stringify({ task: 'people', frame: state.swap.frame }) });
+    const people = await Promise.all((r.people || []).map(async (p) => ({ ...p, face: await cropFace(state.swap.frame, p.box), photo: null })));
+    state.swap.people = people;
+    state.swap.searched = true;
+    paintSwap();
+    if (!people.length) toast('Людей в кадре не нашёл. Можно заменить главного человека без поиска.');
+    loadBalance();
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    b.disabled = false;
+    b.querySelector('span').textContent = 'Найти людей';
+  }
+});
+
+$('#skipFind').addEventListener('click', () => {
+  state.swap.people = [{ look: 'Главный человек в кадре', look_en: '', where: null, face: null, photo: null }];
+  state.swap.searched = true;
+  paintSwap();
+  pickSwapPhoto(0);
+});
+
+function pickSwapPhoto(i) {
+  const withPhoto = state.swap.people.filter((p, j) => p.photo && j !== i).length;
+  if (withPhoto >= SWAP.maxPeople) return toast(`За один раз можно заменить до ${SWAP.maxPeople} человек.`);
+  swapPhotoFor = i;
+  $('#swapPhotoFile').click();
+}
+
+$('#swapPhotoFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  const p = state.swap.people[swapPhotoFor];
+  if (!f || !p) return;
+  try { p.photo = await shrink(f); } catch { return showError('Не получилось открыть это фото. Попробуй другое.'); }
+  hideError();
+  paintSwap();
+});
+
+$('#swapPeople').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const i = Number(b.closest('.person').dataset.i);
+  if (b.dataset.act === 'photo') pickSwapPhoto(i);
+  else { state.swap.people[i].photo = null; paintSwap(); }
+});
+
+function paintSwap() {
+  const s = state.swap;
+  $('#swapPick').hidden = !!s.file;
+  $('#swapPreview').hidden = !s.file;
+  $('#swapFind').hidden = !s.file;
+  $('#swapMeta').hidden = !s.duration;
+  if (s.duration) {
+    const v = $('#swapVideo');
+    $('#swapMeta').textContent = `${swapSeconds()} сек · ${v.videoWidth}×${v.videoHeight} · ${(s.file.size / 1048576).toFixed(1)} МБ`;
+  }
+  const n = s.people.filter((p) => p.photo).length;
+  $('#swapNote').hidden = !s.searched;
+  $('#swapNote').textContent = !s.people.length ? 'Людей не нашёл. Нажми «Один человек, без поиска».'
+    : n ? `Заменю ${n} из ${s.people.length}. Остальные останутся как есть.`
+      : 'Добавь фото к тем, кого заменить. Остальные останутся как есть.';
+  $('#swapPeople').innerHTML = s.people.map((p, i) => `<div class="person" data-i="${i}">
+      ${p.face ? `<img class="person__face" src="${p.face}" alt="">` : '<span class="person__face" aria-hidden="true"></span>'}
+      <div class="person__text"><b>${esc(p.look)}</b>${p.where ? `<small>${WHERE_RU[p.where] || ''}</small>` : ''}</div>
+      <div class="person__slot">${p.photo
+        ? `<span class="person__arrow" aria-hidden="true">→</span><img class="person__photo" src="${p.photo}" alt="Новое фото"><button type="button" class="btn btn--ghost-muted btn--small" data-act="clear"><span>Убрать</span></button>`
+        : `<button type="button" class="btn btn--line btn--small" data-act="photo"><span>Фото, на кого</span></button>`}</div>
+    </div>`).join('');
+  if (state.mode === 'swap') updateCost();
+}
+
+// Видео кладём в хранилище прямо из браузера: через сервер больше 4.5 МБ не пролезет.
+async function uploadSwapVideo() {
+  const s = state.swap;
+  if (s.uploaded?.file === s.file) return s.uploaded.url;
+  const type = s.file.type || (/\.mov$/i.test(s.file.name) ? 'video/quicktime' : 'video/mp4');
+  const link = await api('/api/generate', { method: 'POST', body: JSON.stringify({ kind: 'swap_upload', type, size: s.file.size }) });
+  const form = new FormData();
+  form.append('cacheControl', '3600');
+  form.append('', s.file);
+  const r = await fetch(link.upload_url, { method: 'PUT', body: form, headers: { 'x-upsert': 'true' } });
+  if (!r.ok) throw new Error('Не получилось загрузить видео. Проверь интернет и попробуй ещё раз. Деньги не списаны.');
+  s.uploaded = { file: s.file, url: link.public_url };
+  return link.public_url;
+}
+
+async function runSwap() {
+  const s = state.swap;
+  const sec = swapSeconds();
+  if (!s.file) return showError('Сначала выбери видео.');
+  if (sec > SWAP.maxSec) return showError(`Видео ${sec} сек, помещается до ${SWAP.maxSec}. Обрежь его и загрузи снова.`);
+  const people = s.people.filter((p) => p.photo);
+  if (!people.length) return showError(s.people.length ? 'Добавь фото хотя бы к одному человеку.' : 'Нажми «Найти людей» и добавь фото того, кто появится в видео.');
+  const price = SWAP.perSec[state.swapRes] * sec;
+  if (!(await ask({
+    title: `Заменить людей за $${price.toFixed(2)}?`,
+    text: `${SWAP.name} · ${sec} сек · ${state.swapRes}. Звук и губы из твоего видео. Оплата с баланса Replicate.`,
+    ok: `Заменить за $${price.toFixed(2)}`,
+  }))) return;
+
+  const go = $('#go');
+  go.disabled = true;
+  try {
+    go.querySelector('span').textContent = 'Загружаю видео…';
+    const videoUrl = await uploadSwapVideo();
+    go.querySelector('span').textContent = 'Отправляю…';
+    const { video } = await api('/api/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'swap', video_url: videoUrl, duration: s.duration, resolution: state.swapRes,
+        people: people.map(({ photo, look, look_en, where }) => ({ image: photo, look, look_en, where })),
+      }),
+    });
+    state.videos.unshift(video);
+    renderGrid();
+    watch(video);
+    loadBalance();
+    toast('Замена в работе. Обычно это несколько минут.');
+    $('.library').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    go.disabled = false;
+    updateCost();
+  }
+}
+
 // ---------- Генерация ----------
 // Ролик дороже $1 запускаем только после вопроса: одно случайное нажатие не должно стоить $4.
 async function okPrice(price, duration) {
@@ -419,6 +663,7 @@ $('#genForm').addEventListener('submit', async (e) => {
   if (inStory) { if (!script.shots.length) buildScript(); return; } // ⌘ Enter в истории: только разбить на сцены
   if ($('#go').disabled) return; // ⌘ Enter срабатывает и при заблокированной кнопке: второй раз не платим
   hideError();
+  if (state.mode === 'swap') return runSwap();
   const prompt = promptForModel();
   const photo = state.mode === 'photo';
   const sheet = state.mode === 'sheet';
@@ -602,7 +847,7 @@ function openViewer(v) {
   const cost = v.cost != null ? ` · $${Number(v.cost).toFixed(3).replace(/0$/, '')}` : '';
   const size = photo ? v.aspect : `${v.duration} сек`;
   $('#vMeta').textContent = `${model} · ${size} · ${date}${cost}`;
-  $('#again').querySelector('span').textContent = photo ? 'Оживить' : 'Повторить';
+  $('#again').querySelector('span').textContent = photo ? 'Оживить' : v.mode === 'swap' ? 'Ещё замена' : 'Повторить';
   openDialog($('#viewer'));
   if (!photo) $('#player').play().catch(() => {});
 }
@@ -644,7 +889,10 @@ $('#again').addEventListener('click', async () => {
   const v = state.open;
   if (!v) return;
   closeViewer();
-  if (v.mode === 'photo') {
+  if (v.mode === 'swap') {
+    setMode('swap');
+    toast(state.swap.file ? 'Видео и фото на месте: поменяй, что нужно.' : 'Выбери видео и фото заново: исходники в форме не хранятся.');
+  } else if (v.mode === 'photo') {
     // «Оживить»: готовое фото становится первым кадром видео.
     setMode('image');
     try {
@@ -980,7 +1228,7 @@ let inStory = false; // что сейчас в поле: история или �
 let scriptRun = 0; // ответ помощника, который пришёл после выхода, не нужен
 
 function syncField() {
-  const want = script.open && state.mode !== 'photo' && state.mode !== 'sheet';
+  const want = script.open && !['photo', 'sheet', 'swap'].includes(state.mode);
   if (want !== inStory) {
     const text = $('#prompt').value;
     if (inStory) script.story = text;
@@ -1246,9 +1494,11 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0;
   $('#dropzone').hidden = true;
+  const vid = [...e.dataTransfer.files].find((x) => /^video\//.test(x.type));
+  if (vid) { setMode('swap'); useSwapFile(vid); return; }
   const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type));
   if (f) usePhotoFile(f);
-  else toast('Перетащи картинку: JPG, PNG или WebP');
+  else toast('Перетащи картинку (JPG, PNG, WebP) или видео (MP4, MOV)');
 });
 document.addEventListener('paste', (e) => {
   if ($('#app').hidden) return;
@@ -1265,14 +1515,14 @@ let draftReady = false; // пока форма не восстановлена, 
 
 function saveDraft() {
   if (!draftReady) return;
-  const { mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, style, imageUrl } = state;
+  const { mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, swapRes, style, imageUrl } = state;
   if (inStory) script.story = $('#prompt').value;
   const one = inStory ? single : { text: $('#prompt').value, modelPrompt: state.modelPrompt };
   const { open, story, total, tips, note } = script;
   const shots = script.shots.map(({ sending, error, ...s }) => s);
   try {
     localStorage.setItem(DRAFT, JSON.stringify({
-      mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, style, imageUrl,
+      mode, model, duration, aspect, photoModel, photoAspect, sheetModel, gender, swapRes, style, imageUrl,
       prompt: one.text, modelPrompt: one.modelPrompt, script: { open, story, total, shots, tips, note },
     }));
   } catch {}
@@ -1300,6 +1550,7 @@ function restoreDraft() {
   if (PHOTO_MODELS[d.photoModel]) state.photoModel = d.photoModel;
   if (PHOTO_MODELS[d.sheetModel]) state.sheetModel = d.sheetModel;
   if (['man', 'woman', 'person'].includes(d.gender)) state.gender = d.gender;
+  if (SWAP.perSec[d.swapRes]) state.swapRes = d.swapRes;
   if (PHOTO_ASPECTS.includes(d.photoAspect)) state.photoAspect = d.photoAspect;
   if (STYLES.some((x) => x.id === d.style)) state.style = d.style;
   if (d.modelPrompt?.ru && d.modelPrompt.ru === d.prompt) setPrompt(d.modelPrompt.ru, d.modelPrompt.en);
@@ -1333,7 +1584,7 @@ function forgetDraft() {
 // Если на сервере уже новая версия, а страница старая — перезагружаемся сами.
 // Но не посреди дела: отправка, открытое окно или ответ помощника пропали бы. Проверим при следующем возврате.
 function midWork() {
-  return $('#go').disabled || $('#improve').disabled || $('#scriptGo').disabled
+  return $('#go').disabled || $('#improve').disabled || $('#scriptGo').disabled || $('#findPeople').disabled || !!state.swap.file
     || !!document.querySelector('dialog[open]') || !$('#improved').hidden || script.shots.some((s) => s.sending);
 }
 async function checkVersion() {

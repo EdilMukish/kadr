@@ -480,3 +480,22 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   .photo__pick:hover { background: linear-gradient(var(--surface-2), var(--surface-2)) padding-box, repeating-linear-gradient(45deg, var(--muted) 0 8px, transparent 8px 16px) border-box; }
   .latest__media:hover video, .latest__media:hover img { opacity: .9; }
 }
+
+/* ---------- Замена человека ---------- */
+.composer:not(.is-swap) #swapBlock { display: none; }
+.composer.is-swap :is(#photoBlock, #sheetHint, #promptLabel, #prompt, #ideas, #coach, .hotkey, #stylesBlock, #durationRow, #aspectRow, #genderRow, #modelRow) { display: none !important; }
+.swap { display: grid; gap: 10px; }
+.swap .photo__pick { aspect-ratio: 21 / 9; }
+.swap .photo__preview video { display: block; width: 100%; max-height: 52vh; background: var(--ink); }
+.swap .tag { top: 12px; bottom: auto; }
+.swap__find { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.swap__people { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.swap__people:empty { display: none; }
+.person { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 12px; padding: 10px; background: var(--bg); }
+.person__face { width: 56px; height: 56px; object-fit: cover; background: var(--surface); }
+.person__text { min-width: 0; display: grid; gap: 2px; }
+.person__text b { font-size: 14px; font-weight: 700; }
+.person__text small { color: var(--muted); font-size: 12px; }
+.person__slot { display: flex; align-items: center; gap: 6px; }
+.person__photo { width: 56px; height: 56px; object-fit: cover; outline: 2px solid var(--lime); outline-offset: -2px; }
+.person__arrow { color: var(--lime); font-weight: 700; }

@@ -2,8 +2,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   MODELS, ASPECTS, IMAGE_MODELS, IMAGE_ASPECTS, STYLES, HttpError,
+  SWAP_MODEL, SWAP_PRICES, SWAP_MAX_SEC, SWAP_MAX_MB, SWAP_TYPES,
   withStyle, orSubmit, orJob, orDownload, orImage, orChat,
-  dbInsert, dbGet, dbCloseOnce, dbUpdate, storagePut, reserve, addSpent, leftOf, owns,
+  repSubmit, repGet, repDownload, repStatus,
+  dbInsert, dbGet, dbCloseOnce, dbUpdate, storagePut, storageSignUpload, reserve, addSpent, leftOf, owns,
 } from './_lib.js';
 
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
@@ -161,10 +163,144 @@ export async function createSheet(who, body) {
   }, { label: `Лист персонажа · ${outfit.slice(0, 200)}`, needRef: true, what: 'лист персонажа' });
 }
 
+// ---------- Замена человека в готовом видео ----------
+// Как в VeoSeeBot: видео → «Найти людей» → к каждому своё фото → то же видео с другими людьми.
+// Звук и губы — из исходного видео. Модель: P-Video-Replace (Replicate), до 3 фото за раз.
+const round2 = (n) => Math.round(n * 100) / 100;
+
+export function swapQuote(body) {
+  const resolution = SWAP_PRICES[body.resolution] ? body.resolution : '720p';
+  const raw = Number(body.duration);
+  if (!(raw > 0)) throw new HttpError(400, 'Нужна длина видео в секундах');
+  const duration = Math.max(1, Math.ceil(raw - 0.1)); // 10.05 сек считаем как 10
+  if (duration > SWAP_MAX_SEC) {
+    throw new HttpError(400, `Видео ${duration} сек, помещается до ${SWAP_MAX_SEC}. Обрежь его и загрузи снова. Ничего не потрачено.`);
+  }
+  return { model: SWAP_MODEL, resolution, duration, price: round2(SWAP_PRICES[resolution] * duration) };
+}
+
+// Ссылка для загрузки видео прямо из браузера в хранилище.
+export async function swapUpload(who, body) {
+  const ext = SWAP_TYPES[body.type];
+  if (!ext) throw new HttpError(400, 'Видео должно быть MP4 или MOV');
+  const size = Number(body.size) || 0;
+  if (size > SWAP_MAX_MB * 1024 * 1024) throw new HttpError(413, `Видео больше ${SWAP_MAX_MB} МБ. Обрежь или сожми его.`);
+  return storageSignUpload(`inputs/${randomUUID()}.${ext}`);
+}
+
+// Бесплатно не бывает, но дёшево: одна картинка-кадр в лёгкую модель, доли цента.
+const VISION_MODELS = ['google/gemini-3.5-flash-lite', 'google/gemini-3.1-flash-lite', 'google/gemini-2.5-flash-lite'];
+const PEOPLE_ESTIMATE = 0.01;
+
+export async function findPeople(who, body) {
+  const m = /^data:image\/(png|jpeg|webp);base64,/.exec(body.frame || '');
+  if (!m || body.frame.length > 3 * 1024 * 1024) throw new HttpError(400, 'Нужен кадр из видео (JPG до 2 МБ)');
+  let reserved = await hold(who, PEOPLE_ESTIMATE, 'поиск людей');
+  try {
+    const task = [
+      'Find every person clearly visible in this video frame (ignore people in posters, photos or screens).',
+      'Return JSON only: {"people": [{"look": "short Russian description: gender, hair, clothes, 4–8 words", "look_en": "the same in English", "where": "left | center | right | foreground | background", "box_2d": [ymin, xmin, ymax, xmax]}]}',
+      'box_2d covers the person\'s head and upper body, coordinates normalized to 0–1000. Order people from left to right. At most 5 people. If nobody is visible, return {"people": []}.',
+    ].join('\n');
+    const out = await orChat({
+      models: VISION_MODELS,
+      messages: [{ role: 'user', content: [{ type: 'text', text: task }, { type: 'image_url', image_url: { url: body.frame } }] }],
+      response_format: { type: 'json_object' }, temperature: 0.1, max_tokens: 800, usage: { include: true },
+    });
+    const data = parseJson(out?.choices?.[0]?.message?.content || '');
+    const people = (Array.isArray(data.people) ? data.people : []).slice(0, 5).map((p) => ({
+      look: String(p.look || 'Человек').slice(0, 80),
+      look_en: String(p.look_en || p.look || 'person').slice(0, 120),
+      where: ['left', 'center', 'right', 'foreground', 'background'].includes(p.where) ? p.where : null,
+      box: Array.isArray(p.box_2d) && p.box_2d.length === 4 && p.box_2d.every((x) => Number.isFinite(Number(x)))
+        ? p.box_2d.map((x) => Math.min(1000, Math.max(0, Number(x)))) : null,
+    }));
+    const cost = out?.usage?.cost ?? null;
+    if (reserved) await addSpent(who.id, (cost ?? PEOPLE_ESTIMATE) - reserved);
+    reserved = 0;
+    return { people, cost, used: out?.model || null };
+  } finally {
+    if (reserved) await addSpent(who.id, -reserved);
+  }
+}
+
+const WHERE_EN = { left: 'on the left', center: 'in the center', right: 'on the right', foreground: 'in the foreground', background: 'in the background' };
+
+export function swapInstruction(people, extra = '') {
+  const lines = people.map((p, i) => {
+    const who = String(p.look_en || p.look || '').trim();
+    const where = WHERE_EN[p.where] || '';
+    const target = who ? `the ${who}${where ? ` ${where}` : ''}` : (people.length === 1 ? 'the main person' : `person ${i + 1}${where ? ` ${where}` : ''}`);
+    return `Replace ${target} with the person from reference image ${i + 1}, matching their face and hair exactly.`;
+  });
+  return [
+    ...lines,
+    people.length ? 'Everyone else stays exactly as in the source video.' : '',
+    String(extra || '').trim().slice(0, 600),
+    'Keep the original motion, timing, camera, framing, lighting, background, lip movement and audio exactly as in the source video.',
+  ].filter(Boolean).join(' ');
+}
+
+// people: [{ image (dataURL) | image_url, look, look_en, where }] — только те, кого меняем, до 3.
+export async function createSwap(who, body) {
+  const q = swapQuote(body);
+  const videoUrl = String(body.video_url || '');
+  if (!/^https:\/\/\S+$/i.test(videoUrl)) throw new HttpError(400, 'Нужна https-ссылка на видео');
+  const people = (Array.isArray(body.people) ? body.people : []).filter((p) => p && (p.image || p.image_url));
+  if (!people.length) throw new HttpError(400, 'Добавь фото того, кто появится в видео');
+  if (people.length > 3) throw new HttpError(400, 'За один раз можно заменить до трёх человек');
+
+  let reserved = await hold(who, q.price, 'замена человека');
+  try {
+    const images = [];
+    for (const p of people) images.push(await imageInput(p));
+    const instruction = swapInstruction(people, body.instruction);
+    const job = await repSubmit(SWAP_MODEL, {
+      video: videoUrl, images, instruction_prompt: instruction, resolution: q.resolution, save_audio: true,
+    });
+    const names = people.map((p) => String(p.look || '').trim()).filter(Boolean).join(', ');
+    const row = await dbInsert({
+      mode: 'swap', prompt: `Замена человека${names ? ` · ${names}` : ''}`.slice(0, 300),
+      model: SWAP_MODEL, duration: q.duration, aspect: null,
+      image_url: images[0], job_id: `rep:${q.resolution}:${job.id}`, status: repStatus(job.status),
+      ...(who.id ? { member_id: who.id, estimate: q.price } : {}),
+    });
+    reserved = 0;
+    return row;
+  } finally {
+    if (reserved) await addSpent(who.id, -reserved);
+  }
+}
+
+async function refreshSwap(row) {
+  const [, resolution, id] = row.job_id.split(':');
+  const job = await repGet(id);
+  if (job.status === 'succeeded') {
+    const src = Array.isArray(job.output) ? job.output[0] : job.output;
+    if (!src) throw new Error('Видео готово, но ссылки на файл нет');
+    const buf = await repDownload(src);
+    const videoUrl = await storagePut(`videos/${row.id}.mp4`, buf, 'video/mp4');
+    const cost = round2((SWAP_PRICES[resolution] || SWAP_PRICES['720p']) * Number(row.duration || 0));
+    const closed = await dbCloseOnce(row.id, { status: 'completed', video_url: videoUrl, cost });
+    if (closed && row.member_id) await addSpent(row.member_id, cost - Number(row.estimate || 0));
+    return closed || dbGet(row.id);
+  }
+  const status = repStatus(job.status);
+  if (DONE.includes(status)) {
+    const err = job.error || 'Замена не удалась';
+    const closed = await dbCloseOnce(row.id, { status, error: typeof err === 'string' ? err : JSON.stringify(err) });
+    if (closed && row.member_id) await addSpent(row.member_id, -Number(row.estimate || 0));
+    return closed || dbGet(row.id);
+  }
+  if (status !== row.status) return dbUpdate(row.id, { status });
+  return row;
+}
+
 export async function refreshStatus(who, id) {
   const row = await dbGet(id);
   if (!row || !owns(who, row)) throw new HttpError(404, 'Не нашёл это видео');
   if (DONE.includes(row.status) || !row.job_id) return row;
+  if (row.job_id.startsWith('rep:')) return refreshSwap(row);
 
   const job = await orJob(row.job_id);
   if (job.status === 'completed') {

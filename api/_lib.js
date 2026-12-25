@@ -20,6 +20,15 @@ export const IMAGE_MODELS = {
 };
 export const IMAGE_ASPECTS = ['9:16', '3:4', '1:1', '16:9'];
 
+// Замена человека в готовом видео: Pruna P-Video-Replace на Replicate (в OpenRouter такой модели нет).
+// Движение, камера, фон и исходный звук остаются, губы двигаются под исходный звук.
+// Цена — за секунду готового видео (Replicate, дек 2026). Длину видео ограничиваем сами.
+export const SWAP_MODEL = 'prunaai/p-video-replace';
+export const SWAP_PRICES = { '720p': 0.03, '1080p': 0.06 };
+export const SWAP_MAX_SEC = 30;
+export const SWAP_MAX_MB = 50; // лимит файла в бесплатном Supabase
+export const SWAP_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+
 // Кинематографичные стили. Для видео — движение камеры и свет, для фото — только свет и картинка.
 export const STYLES = {
   drone:    { label: 'Дрон', video: 'cinematic aerial drone shot, smooth forward flight, sweeping reveal of the scene' },
@@ -192,6 +201,48 @@ export function orKeyInfo() {
   return orJson('/key');
 }
 
+// ---------- Replicate (только замена человека) ----------
+const REP_BASE = 'https://api.replicate.com/v1';
+
+async function repJson(path, init = {}) {
+  const r = await fetch(REP_BASE + path, {
+    ...init,
+    headers: { Authorization: `Bearer ${need('REPLICATE_API_TOKEN')}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
+  });
+  const text = await r.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  if (!r.ok) {
+    const msg = data?.detail || data?.error || data?.raw || `Replicate ответил ${r.status}`;
+    const err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    err.status = r.status === 402 ? 402 : 500;
+    if (r.status === 402) err.message = `На Replicate закончились деньги: пополни баланс. ${err.message}`;
+    throw err;
+  }
+  return data;
+}
+
+export function repSubmit(model, input) {
+  return repJson(`/models/${model}/predictions`, { method: 'POST', body: JSON.stringify({ input }) });
+}
+
+export function repGet(id) {
+  return repJson(`/predictions/${encodeURIComponent(id)}`);
+}
+
+// Файлы с replicate.delivery обычно открываются без ключа; если нет — пробуем с ключом.
+export async function repDownload(url) {
+  let r = await fetch(url);
+  if (r.status === 401 || r.status === 403) r = await fetch(url, { headers: { Authorization: `Bearer ${need('REPLICATE_API_TOKEN')}` } });
+  if (!r.ok) throw new Error(`Не получилось скачать видео с Replicate (${r.status})`);
+  return Buffer.from(await r.arrayBuffer());
+}
+
+// Replicate: starting | processing | succeeded | failed | canceled → статусы Кадра.
+export function repStatus(s) {
+  return { starting: 'queued', processing: 'in_progress', succeeded: 'completed', failed: 'failed', canceled: 'cancelled' }[s] || 'pending';
+}
+
 // ---------- Supabase (REST и Storage без SDK) ----------
 const BUCKET = 'media';
 
@@ -213,7 +264,7 @@ function sbUrl() {
   }
 }
 
-export const VERSION = 'v19'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v20'; // менять вместе с APP_VERSION в app.js
 
 export async function sbRest(path, init = {}) {
   const url = `${sbUrl()}/rest/v1/${path}`;
@@ -275,6 +326,22 @@ export async function storagePut(path, buffer, contentType) {
   });
   if (!r.ok) throw new Error(`Supabase Storage: ${await r.text()}`);
   return `${sbUrl()}/storage/v1/object/public/${BUCKET}/${path}`;
+}
+
+// Ссылка, по которой браузер сам кладёт большой файл в хранилище: через Vercel больше 4.5 МБ не пройдёт.
+export async function storageSignUpload(path) {
+  const r = await fetch(`${sbUrl()}/storage/v1/object/upload/sign/${BUCKET}/${path}`, {
+    method: 'POST',
+    headers: sbHeaders({ 'Content-Type': 'application/json' }),
+    body: '{}',
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`Supabase Storage: ${text}`);
+  const { url } = JSON.parse(text);
+  return {
+    upload_url: `${sbUrl()}/storage/v1${url}`,
+    public_url: `${sbUrl()}/storage/v1/object/public/${BUCKET}/${path}`,
+  };
 }
 
 export async function storageRemove(paths) {
